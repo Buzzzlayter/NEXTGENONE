@@ -1,9 +1,7 @@
 #include "Map/UIWorldMarkerComponent.h"
 
-#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Map/UIMarkerModel.h"
-#include "Map/UIMarkerSubsystem.h"
 
 UUIWorldMarkerComponent::UUIWorldMarkerComponent()
 {
@@ -23,11 +21,10 @@ void UUIWorldMarkerComponent::InitWidget()
 
 bool UUIWorldMarkerComponent::ShowMarker(APlayerController* Viewer, UUIMarkerModel* Model, TSubclassOf<UUIMarkerWidget> PresentationClass)
 {
-	auto* Subsystem = UWorld::GetSubsystem<UUIMarkerSubsystem>(GetWorld());
-	if (ActiveMarker || !Viewer || !Viewer->GetLocalPlayer() || !Subsystem || !IsValid(Model)) return false;
+	if (ActiveMarker || !Viewer || !Viewer->GetLocalPlayer() || !IsValid(Model)) return false;
 
 	auto* MarkerWidget = CreateWidget<UUIMarkerWidget>(Viewer, PresentationClass);
-	if (!MarkerWidget || !Subsystem->RegisterMarker(Model)) return false;
+	if (!MarkerWidget) return false;
 
 	ActiveMarker = Model;
 	SetOwnerPlayer(Viewer->GetLocalPlayer());
@@ -44,8 +41,6 @@ void UUIWorldMarkerComponent::EndPlay(EEndPlayReason::Type Reason)
 	if (ActiveMarker)
 	{
 		ActiveMarker->OnMarkerChanged().RemoveAll(this);
-		if (auto* Subsystem = UWorld::GetSubsystem<UUIMarkerSubsystem>(GetWorld()))
-			Subsystem->UnregisterMarker(ActiveMarker.Get());
 		ActiveMarker = nullptr;
 	}
 	Super::EndPlay(Reason);

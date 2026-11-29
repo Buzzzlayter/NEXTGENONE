@@ -13,7 +13,7 @@ UUIMarkerModel* UUIMarkerComponent::CreateRuntimeMarker(UUIMarkerSubsystem* Subs
 void UUIMarkerComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	if (!IsValid(MarkerModel) || !MarkerModel->ShouldRegisterOnBeginPlay()) return;
+	if (!IsValid(MarkerModel)) return;
 	if (auto* Subsystem = UWorld::GetSubsystem<UUIMarkerSubsystem>(GetWorld()))
 	{
 		auto* Model = CreateRuntimeMarker(Subsystem, nullptr);

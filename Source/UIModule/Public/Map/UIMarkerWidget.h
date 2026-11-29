@@ -28,7 +28,8 @@ class UIMODULE_API UUIMarkerWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	static UCanvasPanelSlot* Mount(UCanvasPanel* Canvas, APlayerController* Player, UUIMarkerModel* Model, EUIMarkerSurface Surface);
+	static UCanvasPanelSlot* Mount(UCanvasPanel* Canvas, APlayerController* Player, UUIMarkerModel* Model, EUIMarkerSurface Surface,
+		const FVector2D& Position = FVector2D::ZeroVector, const FVector2D& Alignment = FVector2D(0.5, 0.5));
 	static FVector2D GetEdgeAnchor(const FVector2D& ViewPosition);
 	void SetMarkerModel(UUIMarkerModel* Model);
 
@@ -46,6 +47,8 @@ protected:
 	const UUIMarkerModel* GetMarkerModel() const { return MarkerModel.Get(); }
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
+	virtual FText GetDisplayLabel(const UUIMarkerModel* Model) const;
+	void RefreshPresentation();
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Marker")
 	void OnMarkerUpdated();
@@ -54,8 +57,6 @@ protected:
 	TObjectPtr<UTextBlock> MarkerLabel;
 
 private:
-	void RefreshPresentation();
-
 	UPROPERTY(EditDefaultsOnly, Category = "Marker", meta = (Bitmask, BitmaskEnum = "/Script/UIModule.EUIMarkerSurface"))
 	int32 Surfaces = static_cast<int32>(EUIMarkerSurface::Map)
 		| static_cast<int32>(EUIMarkerSurface::World)

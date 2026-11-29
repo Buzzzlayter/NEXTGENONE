@@ -104,14 +104,11 @@ void UUIWorldMarkersCanvas::NativeTick(const FGeometry& MyGeometry, float InDelt
 		auto* CanvasSlot = Marker->CanvasSlot.Get();
 		if (!CanvasSlot)
 		{
-			CanvasSlot = UUIMarkerWidget::Mount(RootCanvas.Get(), Controller, Model, EUIMarkerSurface::World);
+			CanvasSlot = UUIMarkerWidget::Mount(RootCanvas.Get(), Controller, Model, EUIMarkerSurface::World, CanvasPosition, Alignment);
 			if (!CanvasSlot) continue;
 			if (auto* Current = TrackedMarkers.Find(Id)) Current->CanvasSlot = CanvasSlot;
-			else
-			{
-				RootCanvas->RemoveChild(CanvasSlot->GetContent());
-				continue;
-			}
+			else RootCanvas->RemoveChild(CanvasSlot->GetContent());
+			continue;
 		}
 
 		CanvasSlot->SetPosition(CanvasPosition);
@@ -121,7 +118,7 @@ void UUIWorldMarkersCanvas::NativeTick(const FGeometry& MyGeometry, float InDelt
 
 void UUIWorldMarkersCanvas::TrackMarker(UUIMarkerModel* Model, EUIMarkerSurface Surface, bool bPresentationChanged)
 {
-	if (Surface != EUIMarkerSurface::World || !IsValid(Model) || Model->UsesWorldWidgetComponent()) return;
+	if (Surface != EUIMarkerSurface::World || !IsValid(Model)) return;
 	auto& Marker = TrackedMarkers.FindOrAdd(Model->GetMarkerId());
 	Marker.Model = Model;
 	if (!bPresentationChanged) return;
