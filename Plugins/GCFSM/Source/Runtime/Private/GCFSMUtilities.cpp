@@ -106,14 +106,39 @@ UGCFSMRootState* UGCFSMUtilities::GetOrMakeRootState(UObject* stateOrContext)
 
 void UGCFSMUtilities::LaunchFSM(UObject* stateOrContext, FName fsmName, EGCFSMReplicationOptions replicationOptions, UObject* blueprintContext)
 {
-	if (auto state = GetOrMakeState(stateOrContext))
+	const bool bPersistent = replicationOptions == EGCFSMReplicationOptions::Persistent;
+	if (bPersistent && (fsmName.IsNone() || (blueprintContext && blueprintContext != stateOrContext)))
 	{
-		state->LaunchFSM(blueprintContext ? blueprintContext : stateOrContext, fsmName, replicationOptions);
+		GC_LOG(Warning, TEXT("Persistent FSM requires a name and a graph defined on its context."));
+		return;
 	}
-	else
+
+	UGCFSMState* State = bPersistent
+		? UGCFSMSubsystem::GetOrMakeRootStateFromContext(stateOrContext, true)
+		: GetOrMakeState(stateOrContext);
+	if (!State)
 	{
 		GC_LOG(Warning, TEXT("FSM %s not launched"), *fsmName.ToString());
+		return;
 	}
+	auto* Root = State->GetRootState();
+	if (State == Root && Root->IsPersistent() != bPersistent)
+	{
+		GC_LOG(Warning, TEXT("FSM %s cannot change the lifetime of its context."), *fsmName.ToString());
+		return;
+	}
+
+	State->LaunchFSM(blueprintContext ? blueprintContext : stateOrContext, fsmName,
+		bPersistent ? EGCFSMReplicationOptions::NonReplicated : replicationOptions);
+	if (bPersistent && UGCFSMSubsystem::GetRootStateFromContext(stateOrContext) == Root && !Root->HasRunningFSMs())
+	{
+		StopPersistentFSMs(stateOrContext);
+	}
+}
+
+void UGCFSMUtilities::StopPersistentFSMs(UObject* Context)
+{
+	UGCFSMSubsystem::StopPersistentFSMs(Context);
 }
 
 bool UGCFSMUtilities::IsFSMRunning(UObject* stateOrContext, FName fsmName)

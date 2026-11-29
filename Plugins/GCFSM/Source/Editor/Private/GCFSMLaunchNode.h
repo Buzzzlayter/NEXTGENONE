@@ -14,7 +14,7 @@ class GCFSMEDITOR_API UGCFSMLaunchNode : public UGCFSMPolyNodeWithName, public I
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "FSM Replication", meta = (GCFSM_SyncWithPin = "replication"))
+	UPROPERTY(EditAnywhere, Category = "FSM", meta = (DisplayName = "Mode", GCFSM_SyncWithPin = "replication"))
 	EGCFSMReplicationOptions replicationOptions;
 
 	enum : int

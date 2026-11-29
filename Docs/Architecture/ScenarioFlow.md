@@ -1,8 +1,8 @@
-как# Глобальная система сценариев игры
+# Глобальная система сценариев игры
 
-Дата: 2026-11-04.
+Дата: 2026-11-04 (дополнено: 2026-11-29).
 
-Статус: зафиксированная концепция по обсуждению с пользователем. Реализация не начата. Конкретные API, классы и возможности GCFSM требуют проверки по исходникам проекта. Этот документ не подтверждает поддержку перечисленных возможностей плагином.
+Статус: жизненный цикл постоянной GCFSM реализован в коде. Blueprint приложения, подключение к UI и серверный сценарий остаются в плане. Сборка и проверка в игре не выполнены.
 
 ## Идея
 
@@ -39,7 +39,7 @@ flowchart TD
 
 | Область | Владелец исполнения | Ответственность |
 |---|---|---|
-| Клиентский flow приложения | GameInstance / GameInstanceSubsystem | Логин, выбор режима, подключение, переход между мирами, восстановление клиентского flow |
+| Клиентский flow приложения | Blueprint `GameInstance` | Логин, выбор режима, подключение, переход между мирами, восстановление клиентского flow |
 | Локальный игрок | Явный контекст LocalPlayer | Готовность своего игрока, запросы и представление для его Controller/HUD; без first-player fallback |
 | Серверный сценарий режима | Серверный контекст режима | Правила рейда, общие условия, разрешение начала/завершения, эвакуация |
 | Персональные задания | Серверный контекст конкретного игрока | Авторитетный прогресс и результат задания |
@@ -147,4 +147,137 @@ GameplayFoundation продолжает хранить общие игровые
 - Серверные этапы нельзя переключить клиентским локальным событием.
 - Существующие Character FSM, UI FSM, GAS и единственный инвентарь сохраняют своих владельцев состояния.
 
-Документ фиксирует направление. Перечисленные критерии пока не реализованы и не проверены.
+Документ фиксирует направление и согласованный план работ. Кодовая реализация, сборка и сетевые тесты выполняются отдельными шагами по запросу пользователя.
+
+---
+
+## Ресерч существующих систем и плагина GCFSM (2026-11-29)
+
+### 1. Внутреннее устройство GCFSM (`Plugins/GCFSM/Source/Runtime`)
+
+* **`UGCFSMSubsystem`** (`UEngineSubsystem`, синглтон `instance`) хранит все активные контексты в `UPROPERTY(Transient) TMap<uint64, TObjectPtr<UGCFSMRootState>> activeContexts`, где ключ — `reinterpret_cast<uint64>(context)`. Подписан на `FWorldDelegates::OnWorldCleanup` и `FCoreUObjectDelegates::GetPreGarbageCollectDelegate()`.
+* **`UGCFSMRootState`** (`UGCFSMState`): создаётся в transient package через `MakeRootStateObject(context)`. Реестр GCFSM удерживает корень, а корень получает контекст по слабой ссылке. Внутри содержит `TOptional<FTicker>` (`FTickableGameObject`).
+* **`UGCFSM`** (`UObject`): исполняет конкретную машину состояний. Вызов `TriggerEvent(...)` **не** переключает состояние синхронно — он кладёт `FGCFSMTriggeredEvent` в `eventQueue`, а разбор очереди и вызов `ProcessTransition(...)` выполняются внутри `UGCFSM::Tick()`.
+* **`UGCFSMState`**: `GetWorld()` делегирует в `contextObject->GetWorld()`.
+  * `TriggerTransitionEvent(FName)` ставит событие **только в собственный `GetParentFSM()`** (`propagateToSubstates = false`, `sourceState = this`), не задевая соседние параллельные FSM.
+  * `UGCFSMUtilities::TriggerEvent(..., ContextObject, propagateToSubstates=true)` (и обёртка `UHFSMLibrary::QueueNamedEvent`) рассылает событие во все FSM на контексте и в активные подмашины.
+  * `LaunchFSM(stateOrContext, fsmName, replicationOptions, blueprintContext)` вызывает `UGCFSM::InvokeEntryPoint`, который ищет `UFunction` с именем `GCFSM_FSM_<fsmName>` на `blueprintContext`.
+* **Сабграфы:** `UGCFSMSubmachineState` наследует `blueprintContext` от `parentState->GetBlueprintContext()`, поэтому встроенный узел `Submachine` запускает сабграфы только из **того же** Blueprint-класса. Для переиспользования графов между разными Blueprint используется отдельный подкласс `UGCFSMState` (где `GetBlueprintContext()` возвращает `this`).
+* **Репликация (`UGCFSMReplicationComponent`):** требует контекст типа `AActor` с `GetIsReplicated() == true`. На авторитете запускает `EGCFSMRole::Authority` и рассылает переходы через `NetMulticast, Reliable` (`MulticastUpdateFSM`, `MulticastStopFSM`), а снимок для late join хранит в `activeFSMs` (`COND_InitialOnly`). Флаг `deferProxyInitialization` позволяет отложить запуск proxy FSM до `FinalizeProxyInitialization()` в `BeginPlay()`.
+
+### 2. Состояние модулей `UIModule`, `Authorization` и `NEXTGENONE`
+
+* **`UIModule`:**
+  * `UHFSMState` (`UGCFSMState`) владеет массивом `Components` (`UHFSMStateComponent`), вызывает у них `Init/Enter/Tick/Exit` и биндит Blueprint-ввод через `UHFSMLibrary::BindBlueprintInput`.
+  * `UHFSMLibrary::ResolvePlayerController` / `ResolveLocalPlayer` поддерживают `APawn`, `APlayerController`, `AHUD`, `APlayerState`, `UWidget`, `UActorComponent`, `ULocalPlayer`, `ULocalPlayerSubsystem`, и принципиально **не** поддерживают `UGameInstance`/`UGameInstanceSubsystem` и не используют `GetFirstPlayerController`.
+  * `UUIWidgetMounterComponent` и `UHFSMInputComponent` требуют `PlayerController`/`LocalPlayer` и `UUILayoutTemplate` в иерархии UI FSM.
+* **`Authorization` (`UNGConnectionSubsystem`):**
+  * `UGameInstanceSubsystem` + `FTickableGameObject`. Реализованы подключение по IP/DNS (`Connect`), возврат на карту по умолчанию (`Disconnect`), EOS/Steam вход (`SignIn`), пати-лобби (`CreateParty`, `JoinParty`, `LeaveParty`, `PlayParty`).
+  * `NetworkFailed` и `TravelFailed` подписаны на `GEngine->OnNetworkFailure()` / `GEngine->OnTravelFailure()` и корректно снимаются в `Deinitialize()`.
+* **`NEXTGENONE`:**
+  * Имеются `ANextgenoneGameMode` и `ANGCombatTestGameMode` (оба на базе `AGameModeBase`), `ANextgenonePlayerController`, `ANextgenonePlayerState` (владеет единственными ASC и `UNGPlayerInventoryManagerComponent`), `ANextgenoneCharacter` + `UNGCharacterStateMachineComponent`.
+  * **Character FSM переведена на нативные C++ control states без GCFSM** (PR #24, `44602e4`): `UNGCharacterStateMachineComponent` теперь наследуется от `UActorComponent`, хранит `StateDefinitions` (`UNGControlStateDefinition`), реплицирует `FNGCharacterControlState` (`Tag`, `bResourceFailure`) через `OnRep_ControlState` и управляет ресурсами через `UNGCharacterStateResources : UObject`. Ассеты `FSM_CharacterAlive` / `FSM_CharacterDead` удалены (остались `DA_CharacterState_Alive` и `DA_CharacterState_Dead`). Публичный контракт (`HasStateTag`, `IsGameplayReady`, `CanReleaseAvatar`, `OnStateChanged`, `OnResourcesReady`, `OnResourceFailure`) сохранён, поэтому `NGWaitForReadyComponent`, `NGPlayerLifecycleComponent` и `ANextgenoneGameMode` от GCFSM в персонаже не зависят.
+  * **Где GCFSM остаётся в проекте:** в **UI FSM** (`UHFSMState` / `UHFSMStateComponent` в `UIModule`, `BP_NextgenoneHUD`, ассеты `Content/Gameplay/UI/States/FSMState_Game*`) и в **AI FSM** (`Source/NEXTGENONE/Gameplay/AI/`).
+  * **Нет** собственного `GameState` (используется стандартный `AGameStateBase`) и **нет** C++ `GameInstance`.
+  * В `Source/NEXTGENONE/NEXTGENONE.Build.cs` сейчас **отсутствует** зависимость от модуля `Authorization` (он подключён только в `UIModule.Build.cs`).
+
+---
+
+## Тик в GCFSM и безтиковая модель для сценария
+
+При проектировании проверено предложение полностью убрать `Tick` из машины состояний:
+
+1. **Внутренний `FTicker` (`UGCFSMRootState::FTicker`) убирать из GCFSM нельзя.** В GCFSM `FTicker` — это не только пользовательский `OnTick`, а **насос очереди событий (`eventQueue`)** и обработчик таймаутов (`timeOut`). Все вызовы `TriggerEvent` / `QueueNamedEvent` / `TriggerTransitionEvent` откладывают событие в очередь до `UGCFSM::Tick()`, чтобы избежать реентрантных переходов прямо внутри `Enter`/`Exit`/callbacks. На этом механизме сейчас работают `UI FSM` (включая `UNGWaitForReadyComponent` и `UILayoutTemplate`) и `AI FSM`. (`Character FSM` уже вынесена на нативный безтиковый `UActorComponent` — переходы там идут сразу по `SetStateTag` / `OnRep_ControlState`).
+2. **Почему `FTicker` на долгоживущем контексте не ломается при travel:** `FTicker::GetTickableTickType()` всегда возвращает `ETickableTickType::Always` (`IsTickable()` не используется). Пока мир существует, `GetTickableGameObjectWorld()` возвращает актуальный `UWorld*` (что сохраняет изоляцию PIE-клиентов/сервера). В короткий промежуток между мирами, когда `GetWorld() == nullptr`, движок тикает объект в общем engine-проходе.
+3. **Прикладной Tick состояний и наблюдателей сценария убираем полностью:**
+   * сценарные состояния и наблюдатели реагируют на события без прикладного `Tick` и polling-проверок;
+   * вся реакция строится на проверке текущего снимка в `Enter()` + подписке на события систем (`UNGConnectionSubsystem`, `PostLoadMapWithWorld`, `GameState`) и снятии подписок в `Exit()` / `BeginDestroy()`.
+
+---
+
+## Выявленные проблемы и риски
+
+1. **Время жизни App Flow.** GCFSM хранит граф на `BP_NextgenoneGameInstance`. Режим `Persistent (Across Travel)` сохраняет этот корень при `OnWorldCleanup`. Один контекст GCFSM имеет один корень и одно время жизни для верхнеуровневых графов. Для других режимов используются отдельные контексты.
+2. **Компоненты UI и мир.** `UHFSMStateComponent` получает мир из контекста. Компоненты App Flow учитывают, что при запуске графа и между картами мир может быть ещё недоступен.
+3. **Авторинг.** Граф и его точка входа лежат в самом `BP_NextgenoneGameInstance`. События, снимок и отладчик GCFSM разрешают тот же объект.
+4. **Остановка.** Из `Event Shutdown` вызывается `FSM Stop`. Нода останавливает постоянные машины владельца Blueprint (`Self`). Изнутри графа `FSM Stop` останавливает текущую машину. После выхода последней машины реестр освобождает постоянный корень. Вызов запуска из `Exit` останавливаемого корня отклоняется. Новый запуск выполняется после завершения остановки. Завершение PIE и деинициализация GCFSM служат резервными путями остановки.
+5. **`UNGConnectionSubsystem` не имеет типизированных событий и фаз для сценария:**
+   Сейчас подсистема публикует локализованный UI-текст `OnStatusChanged(FText)` и флаг `bConnecting`, сбрасываемый при `USOCK_Open` (до готовности мира/PC/GameState/HUD), а также сама вызывает `ClientTravel` / `OpenLevel`.
+   * **Решение:** добавить `ENGConnectionPhase` и делегат `OnConnectionPhaseChanged(ENGConnectionPhase, FText)` без ломки существующего `NGConnectionPanel`.
+6. **Конфликт пересоздания `HUD` с `WaitForReady` и прямым запуском карты в PIE / `ANGCombatTestGameMode`:**
+   `NGWaitForReadyComponent` сразу создаёт загрузочный экран (`ULoadingProcessTask`) и ждёт живого Pawn со `State.Alive`, ASC, Health и Inventory. В меню/подключении без Pawn он заблокирует экран. С другой стороны, при прямом запуске боевой карты в PIE или запуске `-NGCombatSmoke` сценарий не должен запирать игру в меню.
+   * Корневое состояние HUD (`FSMState_GameRoot`) синхронизируется со снимком `UNGScenarioPhaseSubsystem` через компонент-мост. Начальная логика распознаёт прямой запуск карты матча и тестового режима.
+7. **Разделение Dedicated Server и Listen Server:**
+   Клиентский App Flow (`Boot/Login/Menu/Connecting`) не имеет смысла на Dedicated Server, но нужен на Listen Server (где хост играет локально).
+   * Клиентский граф запускается из `Event Init` после проверки, что экземпляр предназначен для клиента или listen-хоста.
+8. **Область видимости событий в сабмашинах и границы первого этапа:**
+   `TriggerTransitionEvent` работает только на `GetParentFSM()`, тогда как `UHFSMLibrary::QueueNamedEvent` рассылает событие во все графы контекста. Чтобы не раздувать обвязку, на первом этапе не вводим общий `UNGScenarioContext` (service locator) и не строим абстрактные обёртки сверх конкретных потребностей вертикального среза.
+9. **Зависимости модуля `NEXTGENONE`:**
+   Если C++ наблюдатели сценария обращаются к `UNGConnectionSubsystem`, `NEXTGENONE` добавляет прямую зависимость от `Authorization`.
+
+---
+
+## Утверждённая архитектура контуров
+
+| Контур | Владелец | Тип GCFSM | Когда создаётся | Ответственность |
+|---|---|---|---|---|
+| Клиентский App Flow | `BP_NextgenoneGameInstance` | `Persistent (Across Travel)`, локальное исполнение | При `Event Init` клиента или listen-хоста | Этапы приложения, обработка обрывов и возврата, снимок для нового HUD |
+| Серверный сценарий режима *(Фаза 2)* | `ANextgenoneGameState` (`AGameStateBase`) + `UGCFSMReplicationComponent` | `Replicated` | Сервер (авторитет), клиенты (proxy) | Этапы матча/рейда, серверные условия старта/завершения, публикация реплицируемого этапа |
+| UI-поток локального игрока | Существующий `HUD` / `ULocalPlayer` (`UHFSMState`) | `NonReplicated` | Локальный игрок нового мира | Монтаж виджетов, input policy, `WaitForReady`, экран смерти и инвентарь |
+| Персонаж | Существующий `UNGCharacterStateMachineComponent` на Pawn | Нативный C++ (`UActorComponent`, без GCFSM) | Живой/мёртвый Pawn | `Alive` / `Dead`, `UNGControlStateDefinition`, GAS-ресурсы, ragdoll |
+
+---
+
+## Полный план имплементации
+
+Порядок реализации: **сначала вся клиентская/обвязочная инфраструктура и первый вертикальный срез (Фаза 1), затем серверный граф режима на `ANextgenoneGameState` (Фаза 2)**.
+
+### Фаза 1. Базовая обвязка и клиентский App Flow
+
+#### Шаг 1.1. Жизненный цикл GCFSM
+* `Launch FSM` в режиме `Persistent (Across Travel)` использует долгоживущий объект-контекст. В NEXTGENONE это `BP_NextgenoneGameInstance`. При смене карты сохраняются корень, активное состояние и очередь событий.
+* `FSM Stop` вызывается из `Event Shutdown` владельца графа. Выход выполняется синхронно, если машина уже не находится в `Exit`. Для запуска следующего графа дождаться завершения текущего выхода.
+
+#### Шаг 1.2. Типизированный контракт `UNGConnectionSubsystem` (C++)
+* В `Source/Authorization/Public|Private/Online/NGConnectionSubsystem.*`:
+  * добавить `ENGConnectionPhase` (`Standalone`, `SigningIn`, `Connecting`, `Connected`, `Disconnecting`, `Failed`) и геттер `GetConnectionPhase()`;
+  * добавить делегат `OnConnectionPhaseChanged(ENGConnectionPhase Phase, FText Reason)`;
+  * сохранить текущее поведение `OnStatusChanged` / `OnPartyChanged` для `UNGConnectionPanel` без регрессий.
+
+#### Шаг 1.3. Граф приложения и наблюдатели
+* Авторинг начинается с `Boot → Menu → Connecting → InMatch` и ветки отказа или отключения. В `NEXTGENONE` создать `UNGScenarioPhaseSubsystem : UGameInstanceSubsystem` для обмена фазой между Blueprint и C++. Подсистема хранит `PhaseTag`, предоставляет C++ геттер `GetCurrentPhaseTag()` и делегат `OnScenarioPhaseChanged`. Blueprint состояний публикует фазу через `SetCurrentPhaseTag` при входе. Подсистема отправляет уведомление только при изменении тега. Граф и вызовы запуска и остановки остаются в `BP_NextgenoneGameInstance`.
+* Наблюдатели подключения и загрузки мира подписываются на срок состояния, проверяют текущий снимок и снимают подписки при выходе. События фильтруются по `GameInstance`, целевому миру и попытке подключения.
+
+#### Шаг 1.4. Мост с `HUD` и UI FSM (`NEXTGENONE`, C++)
+* Создать `UNGScenarioPhaseSyncComponent : public UHFSMStateComponent` (для `FSMState_GameRoot` на `HUD`):
+  * в `Enter()` через `GetLocalPlayer()` получает `UNGScenarioPhaseSubsystem` своего `GameInstance`, подписывается на `OnScenarioPhaseChanged` и читает текущий `PhaseTag` через `GetCurrentPhaseTag()`;
+  * по настроенной таблице соответствия `PhaseTag -> UI Event` ставит событие в UI FSM (`WaitForReady`, `Menu`, `Connecting`, `Disconnected`);
+  * в `Exit()` и `BeginDestroy()` снимает подписку.
+* Тем самым после любого `ClientTravel` / `OpenLevel` новый `HUD` сам восстанавливает нужное состояние экрана, а фаза `InMatch` переводит UI в существующий цикл `WaitForReady -> Gameplay <-> Dead`.
+
+#### Шаг 1.5. Авторская настройка (пользователь) и проверка Фазы 1
+* **Пользователь в редакторе:**
+  * создаёт `BP_NextgenoneGameInstance` с графом App Flow и назначает класс в **Project Settings → Maps & Modes → Game Instance Class**. Подключает `Launch FSM` с `Target = Self` и режимом `Persistent (Across Travel)` к `Init`, а `FSM Stop` к `Shutdown`;
+  * добавляет `UNGScenarioPhaseSyncComponent` в `FSMState_GameRoot` и разводит переходы меню/подключения от существующей ветки `WaitForReady -> Gameplay -> Dead`.
+* **Критерии проверки Фазы 1 (по отдельному запросу на сборку и тест):**
+  * клиентский граф не сбрасывается и не теряет контекст при `ClientTravel` / `OpenLevel`;
+  * новый `HUD` после смены карты синхронизируется по снимку фазы без повторного запуска клиентского flow;
+  * потеря соединения или отключение корректно переводят UI в `Disconnected`/`Menu` поверх любого состояния персонажа;
+  * `-NGCombatSmoke` и прямой запуск боевой карты в PIE продолжают работать штатно.
+
+---
+
+### Фаза 2. Серверный граф режима на `GameState` (после отладки Фазы 1)
+
+#### Шаг 2.1. `ANextgenoneGameState` и репликация графа (C++)
+* Создать `ANextgenoneGameState : public AGameStateBase` с `UGCFSMReplicationComponent` (`deferProxyInitialization = true` и вызовом `FinalizeProxyInitialization()` в `BeginPlay()`, по аналогии с `NGCharacterStateMachineComponent`).
+* В `ANextgenoneGameMode` назначить `GameStateClass = ANextgenoneGameState::StaticClass()` и мягкую ссылку `GameplayGameStateClass` (для Blueprint-графа `BP_NextgenoneGameState`).
+* На сервере запускать реплицируемый граф режима (`EGCFSMReplicationOptions::Replicated`); для late join репликация опирается на `activeFSMs` (`COND_InitialOnly`) и `MulticastUpdateFSM`.
+
+#### Шаг 2.2. Сетевой мост «Сервер ↔ Клиент» (C++)
+* **Сервер → Клиент.** Реплицируемое свойство этапа матча на `ANextgenoneGameState` (`ReplicatedUsing=OnRep_MatchPhase`) и делегат изменения этапа. Наблюдатель `InMatch` отслеживает актуальный `GameState`.
+* **Клиент → Сервер:** `Server RPC` на `ANextgenonePlayerController` для предусмотренных запросов/подтверждений игрока с проверкой отправителя, актуального этапа на `ANextgenoneGameState` и идемпотентностью при повторных/запоздалых вызовах.
+
+#### Шаг 2.3. Интеграция правил матча и заданий
+* Подключить к серверному графу события `ANextgenoneGameMode` (вход/выход игроков, условия старта/завершения/эвакуации).
+* Независимые персональные задания при дальнейшем развитии запускать отдельными экземплярами FSM на `ANextgenonePlayerState`.

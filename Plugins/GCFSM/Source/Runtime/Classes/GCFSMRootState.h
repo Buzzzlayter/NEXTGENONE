@@ -15,8 +15,15 @@ class GCFSM_API UGCFSMRootState final : public UGCFSMState
 
 public:
 	virtual void BeginDestroy() override;
+	UWorld* GetWorld() const override;
 
-	static UGCFSMRootState* MakeRootStateObject(UObject* context);
+	static UGCFSMRootState* MakeRootStateObject(UObject* context, bool bInPersistent = false);
+	bool IsPersistent() const { return bPersistent; }
+	bool IsPIEContext() const;
+	bool IsStopping() const { return bStopping; }
+	bool HasRunningFSMs() const { return !FSMs.IsEmpty(); }
+	bool IsStopped() const { return bStopping && !HasRunningFSMs(); }
+	void StopFSMs();
 
 	UObject* GetBlueprintContext() override { return GetContextObject(); }
 
@@ -58,4 +65,7 @@ private:
 	};
 
 	TOptional<FTicker> ticker;
+	bool bPersistent = false;
+	bool bStopping = false;
+	mutable bool bLastWorldWasPIE = false;
 };

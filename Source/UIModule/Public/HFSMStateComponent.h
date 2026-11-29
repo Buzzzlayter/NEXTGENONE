@@ -42,6 +42,7 @@ public:
 	
 	virtual UWorld* GetWorld() const override;
 	virtual bool IsTickEnabled();
+	virtual bool RequiresWorld() const { return true; }
 
 protected:
 	void ResetBlueprintInput();
@@ -54,9 +55,6 @@ protected:
 	
 	UPROPERTY(BlueprintReadOnly)
 	bool bShouldInit = true;
-	
-	UPROPERTY(Transient, BlueprintReadOnly)
-	UWorld* World;
 
 private:
 	friend class UHFSMState;

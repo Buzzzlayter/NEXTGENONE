@@ -17,8 +17,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"AIModule",
-					"GameplayTasks",
-					"UMG"
+					"GameplayTasks"
 				});
 
 			PrivateDependencyModuleNames.AddRange(

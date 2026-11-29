@@ -8,6 +8,8 @@
 #include "PropertyEditorModule.h"
 #include "GCFSMDetailCustomization.h"
 #include "GCFSMEditorSettings.h"
+#include "GCFSMSubsystem.h"
+#include "Editor.h"
 
 #define LOCTEXT_NAMESPACE "GCFSM"
 
@@ -18,6 +20,7 @@ class FGCFSMEditorModule : public IGCFSMEditorModule
 	void ShutdownModule() override;
 
 	FSlateStyleSet styleSet{ "GCFSM" };
+	FDelegateHandle PrePIEEndedHandle;
 };
 
 // General Log
@@ -27,6 +30,10 @@ IMPLEMENT_MODULE(FGCFSMEditorModule, GCFSMEditor)
 
 void FGCFSMEditorModule::StartupModule()
 {
+	PrePIEEndedHandle = FEditorDelegates::PrePIEEnded.AddLambda([](bool)
+	{
+		UGCFSMSubsystem::StopPersistentContexts(true);
+	});
 	const FString contentDir = IPluginManager::Get().FindPlugin("GCFSM")->GetBaseDir() + "/Content";
 
 	auto addIcon = [&](FSlateStyleSet& set, const char* name, const char* filename, FVector2D size = { 16.0f, 16.0f })
@@ -90,6 +97,7 @@ void FGCFSMEditorModule::StartupModule()
 
 void FGCFSMEditorModule::ShutdownModule()
 {
+	FEditorDelegates::PrePIEEnded.Remove(PrePIEEndedHandle);
 	if (auto* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 	{
 		PropertyModule->UnregisterCustomClassLayout("GCFSMTriggerEventNode");
