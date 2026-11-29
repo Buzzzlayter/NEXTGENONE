@@ -40,6 +40,7 @@ enum class EGCFSMReplicationOptions : uint8
 
 	// This FSM is executed on authorities and replicated on all proxies
 	Replicated,
+	Persistent UMETA(DisplayName = "Persistent (Across Travel)"),
 };
 
 UCLASS(Blueprintable, HideDropdown, ClassGroup = "GC FSM", DisplayName = "GC FSM State")

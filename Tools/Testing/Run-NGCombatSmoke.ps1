@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$GameMode,
-    [int]$LagMs=0, [int]$LossPercent=0, [int]$Port=17777
+    [int]$LagMs=0, [int]$LossPercent=0, [int]$Port=17777,
+    [ValidatePattern('^/Game/[A-Za-z0-9_/]+$')][string]$Map='/Game/Maps/Gameplay',
+    [string]$EngineRoot
 )
 $ErrorActionPreference='Stop'
 if ($GameMode -notmatch '^/(Game|Script)/[A-Za-z0-9_./]+$') { throw 'GameMode must be a configured test GameMode class path' }
@@ -8,19 +10,21 @@ $ngRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $ngProject = Join-Path $ngRoot 'NEXTGENONE.uproject'
 $ngAssoc = (Get-Content -Raw $ngProject | ConvertFrom-Json).EngineAssociation
 $ngEngine = (Get-ItemProperty "HKLM:\SOFTWARE\EpicGames\Unreal Engine\$ngAssoc" -ErrorAction SilentlyContinue).InstalledDirectory
-if (!$ngEngine) { throw "Engine $ngAssoc not found in registry" }
-$ngExe = Join-Path $ngEngine 'Engine/Binaries/Win64/UnrealEditor.exe'
+if (!$EngineRoot) { $EngineRoot = $ngEngine }
+if (!$EngineRoot) { $EngineRoot = "E:/UE_$ngAssoc" }
+$ngExe = Join-Path $EngineRoot 'Engine/Binaries/Win64/UnrealEditor.exe'
+if (!(Test-Path -LiteralPath $ngExe -PathType Leaf)) { throw "UnrealEditor.exe not found at $ngExe. Set -EngineRoot." }
 $ngRun = "NGCombat_${LagMs}ms_${LossPercent}loss"
 $ngStamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $ngLogs = Join-Path $ngRoot "Saved/Logs/${ngRun}_$ngStamp"
 New-Item -ItemType Directory -Force -Path $ngLogs | Out-Null
 $ngProcs = @()
 $ngQuotedProject = '"{0}"' -f $ngProject
-$ngCommon = @('-unattended','-nullrhi','-nosound','-NoLiveCoding','-ddc=InstalledNoZenLocalFallback','-NGCombatSmoke','-nosplash','-NoLoadingScreen',"PktLag=$LagMs","PktLoss=$LossPercent")
+$ngCommon = @('-unattended','-nullrhi','-nosound','-NoLiveCoding','"-DDC=(ProjectPak,InstalledProjectPak,EnginePak=InstalledEnginePak,Local=InstalledLocal)"','-NGCombatSmoke','-nosplash','-NoLoadingScreen',"PktLag=$LagMs","PktLoss=$LossPercent")
 try {
     $ngServerLog = Join-Path $ngLogs 'Server.log'
     $ngLogArg = '-abslog="{0}"' -f $ngServerLog
-    $ngProcs += Start-Process -FilePath $ngExe -WorkingDirectory $ngRoot -WindowStyle Hidden -PassThru -ArgumentList (@($ngQuotedProject,"/Game/Maps/Gameplay?game=$GameMode",'-server',"-port=$Port",$ngLogArg) + $ngCommon)
+    $ngProcs += Start-Process -FilePath $ngExe -WorkingDirectory $ngRoot -WindowStyle Hidden -PassThru -ArgumentList (@($ngQuotedProject,"${Map}?game=$GameMode",'-server',"-port=$Port",$ngLogArg) + $ngCommon)
     $ngReadyDeadline = (Get-Date).AddSeconds(60)
     $ngListening = $false
     while ((Get-Date) -lt $ngReadyDeadline) {

@@ -2,22 +2,44 @@
 
 #include "GCFSMRootState.h"
 #include "GCFSMModule.h"
-#include "Blueprint/UserWidget.h"
+#include "Engine/World.h"
+#include "UObject/UObjectGlobals.h"
 
-UGCFSMRootState* UGCFSMRootState::MakeRootStateObject(UObject* context)
+UGCFSMRootState* UGCFSMRootState::MakeRootStateObject(UObject* context, bool bInPersistent)
 {
 	check(context);
-	// The outer of the new root state object has to be the context object itself, in order to:
-	// 1) be destroyed when the context is destroyed and not any sooner
-	// 2) allow the editor to properly debug the state and all its substates
-	// However, we are making here a distinction for widgets (derived from UUserWidget) because those are never "destroyed"
-	// but rather orphaned and collected during GC. If we passed the context object as the outer, this would create
-	// a cyclic dependency and this would prevent the widget to be collected. Using the world here would still
-	// satisfy 2) above while not creating adverse effects since widgets are not supposed to outlive the world
-	// they have been created into. (Other kind of objects may outlive the world, for example objects used as GameInstance)
-	auto rootState = NewObject<UGCFSMRootState>(context->IsA<UUserWidget>() ? context->GetWorld() : context);
+	auto rootState = NewObject<UGCFSMRootState>(GetTransientPackage(), NAME_None, RF_Transient);
+	rootState->bPersistent = bInPersistent;
 	rootState->Initialize(context);
+	if (bInPersistent) rootState->GetWorld();
 	return rootState;
+}
+
+UWorld* UGCFSMRootState::GetWorld() const
+{
+	UWorld* ContextWorld = Super::GetWorld();
+	if (ContextWorld && bPersistent) bLastWorldWasPIE = ContextWorld->WorldType == EWorldType::PIE;
+	return ContextWorld;
+}
+
+bool UGCFSMRootState::IsPIEContext() const
+{
+	const UWorld* ContextWorld = GetWorld();
+	return ContextWorld ? ContextWorld->WorldType == EWorldType::PIE : bLastWorldWasPIE;
+}
+
+void UGCFSMRootState::StopFSMs()
+{
+	if (bStopping) return;
+	bStopping = true;
+	SetPaused(true);
+
+	TArray<UGCFSM*> ChildFSMs;
+	GetChildFSMs(ChildFSMs);
+	for (UGCFSM* ChildFSM : ChildFSMs)
+	{
+		if (IsValid(ChildFSM)) ChildFSM->Stop();
+	}
 }
 
 void UGCFSMRootState::Initialize(UObject* context)

@@ -17,8 +17,12 @@ class GCFSM_API UGCFSMSubsystem : public UEngineSubsystem
 	GENERATED_BODY()
 
 public:
-	static UGCFSMRootState* GetOrMakeRootStateFromContext(UObject* context);
+	static UGCFSMRootState* GetOrMakeRootStateFromContext(UObject* context, bool bPersistent = false);
 	static UGCFSMRootState* GetRootStateFromContext(UObject* context, bool verbose = false);
+	static bool CanUsePersistentContextClass(const UClass& ContextClass);
+	static void StopPersistentFSMs(UObject* Context);
+	static void StopPersistentContexts(bool bPIEOnly);
+	static void ReleaseEmptyPersistentRoot(UGCFSMRootState* Root);
 
 protected:
 	virtual void Initialize(FSubsystemCollectionBase& collection) override;
@@ -26,6 +30,7 @@ protected:
 	
 private:
 	static UGCFSMSubsystem* instance;
+	bool bDeinitializing = false;
 
 	UPROPERTY(Transient)
 	TMap<uint64, TObjectPtr<UGCFSMRootState>> activeContexts;

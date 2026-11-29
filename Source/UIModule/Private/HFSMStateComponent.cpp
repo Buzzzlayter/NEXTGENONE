@@ -2,12 +2,12 @@
 #include "HFSMState.h"
 #include "HFSMLibrary.h"
 #include "Components/InputComponent.h"
+#include "Engine/World.h"
 
 
 void UHFSMStateComponent::Init(UHFSMState* StateOwner)
 {
 	State = StateOwner;
-	World = State ? State->GetWorld() : nullptr;
 }
 
 void UHFSMStateComponent::Enter()
@@ -17,8 +17,7 @@ void UHFSMStateComponent::Enter()
 	{
 		return;
 	}
-	World = GetWorld();
-	if (!ensureMsgf(World, TEXT("State component has no world.")))
+	if (RequiresWorld() && !ensureMsgf(IsValid(GetWorld()), TEXT("State component has no world.")))
 	{
 		return;
 	}

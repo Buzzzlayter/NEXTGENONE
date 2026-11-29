@@ -8,6 +8,8 @@
 #include "PropertyEditorModule.h"
 #include "GCFSMDetailCustomization.h"
 #include "GCFSMEditorSettings.h"
+#include "GCFSMSubsystem.h"
+#include "Editor.h"
 
 #define LOCTEXT_NAMESPACE "GCFSM"
 
@@ -18,6 +20,7 @@ class FGCFSMEditorModule : public IGCFSMEditorModule
 	void ShutdownModule() override;
 
 	FSlateStyleSet styleSet{ "GCFSM" };
+	FDelegateHandle PrePIEEndedHandle;
 };
 
 // General Log
@@ -27,6 +30,10 @@ IMPLEMENT_MODULE(FGCFSMEditorModule, GCFSMEditor)
 
 void FGCFSMEditorModule::StartupModule()
 {
+	PrePIEEndedHandle = FEditorDelegates::PrePIEEnded.AddLambda([](bool)
+	{
+		UGCFSMSubsystem::StopPersistentContexts(true);
+	});
 	const FString contentDir = IPluginManager::Get().FindPlugin("GCFSM")->GetBaseDir() + "/Content";
 
 	auto addIcon = [&](FSlateStyleSet& set, const char* name, const char* filename, FVector2D size = { 16.0f, 16.0f })
@@ -62,14 +69,6 @@ void FGCFSMEditorModule::StartupModule()
 
 	FSlateStyleRegistry::RegisterSlateStyle(styleSet);
 
-	// Behaviour Tree node icons have to be added in the EditorStyle set (why did they hardcode that and make it that difficult???)
-	if (auto editorStyle = FSlateStyleRegistry::FindSlateStyle("EditorStyle"))
-	{
-		FSlateStyleSet& editorStyleSet = *static_cast<FSlateStyleSet*>(const_cast<ISlateStyle*>(editorStyle));
-		addIcon(editorStyleSet, "GCFSM.BTTaskIcon.LaunchFSM", "/GCFSM_LaunchFSM.png");
-		addIcon(editorStyleSet, "GCFSM.BTTaskIcon.TriggerEvent", "/GCFSM_TriggerEvent.png");
-	}
-
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomClassLayout("GCFSMTriggerEventNode", FOnGetDetailCustomizationInstance::CreateStatic(&IGCFSMDetailCustomization::MakeInstance));
@@ -90,6 +89,7 @@ void FGCFSMEditorModule::StartupModule()
 
 void FGCFSMEditorModule::ShutdownModule()
 {
+	FEditorDelegates::PrePIEEnded.Remove(PrePIEEndedHandle);
 	if (auto* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 	{
 		PropertyModule->UnregisterCustomClassLayout("GCFSMTriggerEventNode");

@@ -5,6 +5,7 @@
 #include "GCFSMModule.h"
 #include "GCFSM.h"
 #include "GCFSMRootState.h"
+#include "GCFSMSubsystem.h"
 #include "GCFSMConstants.h"
 #include "GCFSMUtilities.h"
 #include "GCFSMReplicationComponent.h"
@@ -166,6 +167,10 @@ UGCFSM* UGCFSMState::MakeFSM(FName fsmName, EGCFSMReplicationOptions replication
 			GC_VLOG(GetContextObject(), Log, TEXT("FSM %s: started (non-replicated)"), *fsm->GetNameForLogging());
 		}
 	}
+	else if (replicationOptions == EGCFSMReplicationOptions::Persistent)
+	{
+		GC_LOG(Error, TEXT("Persistent FSMs must be launched through LaunchFSM."));
+	}
 	else if (auto actor = Cast<AActor>(GetContextObject()))
 	{
 		auto parentFSM = GetParentFSM();
@@ -226,6 +231,7 @@ bool UGCFSMState::IsProxy() const
 void UGCFSMState::LaunchFSM(UObject* blueprintContext, FName fsmName, EGCFSMReplicationOptions replicationOptions)
 {
 	if (!IsValid(this) || !IsValid(blueprintContext)) return;
+	if (rootState && rootState->IsStopping()) return;
 	if (const auto* Parent = GetParentFSM(); Parent && (!IsValid(Parent) || Parent->bExitingState)) return;
 	if (replicationOptions == EGCFSMReplicationOptions::NonReplicated && restoringSnapshot)
 	{
@@ -253,13 +259,14 @@ bool UGCFSMState::IsFSMRunning(FName fsmName) const
 void UGCFSMState::TriggerTransitionEvent(FName eventName)
 {
 	auto* fsm = GetParentFSM();
-	if (!eventName.IsNone() && IsValid(fsm) && IsValid(GetRootState()) && fsm->GetActiveState() == this)
+	if (!eventName.IsNone() && IsValid(fsm) && IsValid(GetRootState()) && !GetRootState()->IsStopping() && fsm->GetActiveState() == this)
 		fsm->TriggerEvent({eventName, GetRootTime(), FLT_MAX, false, false,
 			EGCFSMTriggerEventQueuePolicy::QueueUnlessAlreadyInQueue, this});
 }
 
 void UGCFSMState::TriggerEvent(const FGCFSMTriggeredEvent& event)
 {
+	if (rootState && rootState->IsStopping()) return;
 	if (IsValid(this)) //[[likely]]
 	{
 		for (auto& fsm : FSMs)
@@ -285,6 +292,7 @@ UFunction* UGCFSMState::GetInternalEventHandler(FName eventName)
 void UGCFSMState::RemoveFSM(FName name)
 {
 	FSMs.Remove(name);
+	if (IsRootState()) UGCFSMSubsystem::ReleaseEmptyPersistentRoot(GetRootState());
 }
 
 UGCFSM* UGCFSMState::GetFSM(FName name) const
@@ -449,7 +457,7 @@ namespace
 void UGCFSMState::RestoreSnapshot(UGCFSMSnapshot::Iterator& iterator)
 {
 	ScopedFlag flag{ restoringSnapshot };
-	while (iterator)
+	while (iterator && !rootState->IsStopping())
 	{
 		const auto& element = *iterator;
 		++iterator;

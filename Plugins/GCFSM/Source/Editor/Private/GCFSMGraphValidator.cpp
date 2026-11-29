@@ -5,6 +5,7 @@
 #include "GCFSMNodeBase.h"
 #include "GCFSMStartNode.h"
 #include "GCFSMStateNode.h"
+#include "GCFSMStopNode.h"
 #include "GCFSMEditorUtilities.h"
 #include "KismetCompiler.h"
 
@@ -40,6 +41,11 @@ void FGraphValidator::Validate(FKismetCompilerContext& compilerContext, UEdGraph
 	// notify regular FSM nodes
 	for (auto baseNode : visitedFSMNodes)
 	{
+		if (baseNode->IsA<UGCFSMStopNode>() && startNodes.size() == 1 && startNodes.count(nullptr))
+		{
+			baseNode->startNode = nullptr;
+			continue;
+		}
 		switch (multiplicity)
 		{
 		case 0:

@@ -23,6 +23,9 @@ public:
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true", DefaultToSelf = "stateOrContext"))
 	static void LaunchFSM(UObject* stateOrContext, FName fsmName, EGCFSMReplicationOptions replicationOptions, UObject* blueprintContext = nullptr);
 
+	UFUNCTION(BlueprintCallable, meta=(BlueprintInternalUseOnly="true", DefaultToSelf="Context"))
+	static void StopPersistentFSMs(UObject* Context);
+
 	/// Internal implementation of the GetActiveState node. Can be called from C++ for the same effect.
 	/// @param stateOrContext either a state (an instance of UGCFSMState) or a context object (an object that uses FSMs)
 	/// @param fsmName the FSM name

@@ -12,6 +12,7 @@ class GCFSMEDITOR_API UGCFSMStopNode : public UGCFSMNodeBase
 
 public:
 	// UEdGraphNode interface
+	void AllocateDefaultPins() override;
 	FSlateIcon GetIconAndTint(FLinearColor& outColor) const override;
 	FText GetTooltipText() const override;
 	FText GetNodeTitle(ENodeTitleType::Type titleType) const override;
