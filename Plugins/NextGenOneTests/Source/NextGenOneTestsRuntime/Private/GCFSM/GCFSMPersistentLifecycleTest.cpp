@@ -15,7 +15,7 @@
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGCFSMPersistentLifecycleTest, "GCFSM.Lifecycle.Persistent",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FGCFSMPersistentLifecycleTest::RunTest(const FString& Parameters)
 {

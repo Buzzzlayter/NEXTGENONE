@@ -1,0 +1,34 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "NextGenOne Tests",
+	"Description": "Automated integration, network PIE, and functional tests for NEXTGENONE.",
+	"Category": "Testing",
+	"CreatedBy": "NEXTGENONE",
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "NextGenOneTestsRuntime",
+			"Type": "DeveloperTool",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NextGenOneTestsEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "GameplayAbilities",
+			"Enabled": true
+		},
+		{
+			"Name": "GCFSM",
+			"Enabled": true
+		}
+	]
+}
