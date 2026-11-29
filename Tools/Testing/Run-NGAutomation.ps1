@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('All', 'Runtime', 'GAS', 'Network', 'GCFSM', 'HFSM')]
+    [ValidateSet('All', 'Runtime', 'GAS', 'Inventory', 'Combat', 'Network', 'GCFSM', 'HFSM')]
     [string]$Suite = 'All',
     [ValidatePattern('^(?:StartsWith:)?[A-Za-z0-9_.]+(?:\+(?:StartsWith:)?[A-Za-z0-9_.]+)*$')]
     [string]$Filter,
@@ -15,12 +15,14 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $suiteFilters = @{
-    All     = 'StartsWith:NextGenOne+StartsWith:GCFSM+StartsWith:UIModule.HFSM'
-    Runtime = 'StartsWith:NextGenOne.GAS+StartsWith:GCFSM+StartsWith:UIModule.HFSM'
-    GAS     = 'StartsWith:NextGenOne.GAS+StartsWith:NextGenOne.Network.GAS'
-    Network = 'StartsWith:NextGenOne.Network'
-    GCFSM   = 'StartsWith:GCFSM'
-    HFSM    = 'StartsWith:UIModule.HFSM'
+    All       = 'StartsWith:NextGenOne+StartsWith:GCFSM+StartsWith:UIModule.HFSM'
+    Runtime   = 'StartsWith:NextGenOne.GAS+StartsWith:NextGenOne.Inventory+StartsWith:NextGenOne.Combat+StartsWith:GCFSM+StartsWith:UIModule.HFSM'
+    GAS       = 'StartsWith:NextGenOne.GAS+StartsWith:NextGenOne.Network.GAS'
+    Inventory = 'StartsWith:NextGenOne.Inventory'
+    Combat    = 'StartsWith:NextGenOne.Combat'
+    Network   = 'StartsWith:NextGenOne.Network'
+    GCFSM     = 'StartsWith:GCFSM'
+    HFSM      = 'StartsWith:UIModule.HFSM'
 }
 if (!$Filter) {
     $Filter = $suiteFilters[$Suite]

@@ -35,6 +35,17 @@
 - `ClientReceivesPlayerStateASC_AndReplicatedAbilityGrant` — запуск Dedicated Server + 1 Client в PIE с `ANGGASPIETestGameMode`, выдача способности на сервере и проверка репликации `AvatarActor` и `FGameplayAbilitySpec` на клиент.
 - `ServerRespawn_RebindsClientPlayerStateASC_ToNewPawnWithFreshVitals` — респавн через `RestartPlayer` на сервере и проверка перепривязки `AvatarActor` + полных виталов на клиенте.
 
+### Inventory Integration (`NextGenOne.Inventory.Integration`)
+Файл: [NGInventoryIntegrationTests.cpp](Source/NextGenOneTestsRuntime/Private/Inventory/NGInventoryIntegrationTests.cpp) (`CQTest` + `FActorTestSpawner`).
+- `ItemInstance_StatStacks_AddRemoveAndZeroClamp` — добавление, инкремент, игнорирование неположительных значений и удаление стаков тегов на `UNGInventoryItemInstance`.
+- `PlayerInventory_MoveBetweenActionAndStorage_PreservesItemAndUpdatesSlots` — инициализация слотов `BP_NextgenonePlayerState`, перенос предмета между `Action` и `Storage` через `MoveEquipmentItemOnServer`.
+
+### Combat Integration (`NextGenOne.Combat.Integration`)
+Файл: [NGCombatIntegrationTests.cpp](Source/NextGenOneTestsRuntime/Private/Combat/NGCombatIntegrationTests.cpp) (`CQTest` + `FActorTestSpawner`).
+- `BallisticWeaponDefinition_ValidateDefinition_ChecksContract` — проверка валидации `UNGBallisticWeaponDefinition`.
+- `FireCooldown_BlocksImmediateReactivation_AndPersistsAcrossSlotTransfer` — блокировка повторной активации `UNGFireAbility` при активном `UNGFireCooldownEffect` и сохранение кулдауна при переносе оружия между слотами.
+- `CombatComponent_IsAiming_TracksWeaponAimingTag` — отслеживание `TAG_NGWeaponAiming` в `UNGCombatComponent::IsAiming()`.
+
 ### GCFSM Lifecycle (`GCFSM.Lifecycle`)
 Файлы: [GCFSMBaselineTest.cpp](Source/NextGenOneTestsRuntime/Private/GCFSM/GCFSMBaselineTest.cpp), [GCFSMPersistentLifecycleTest.cpp](Source/NextGenOneTestsRuntime/Private/GCFSM/GCFSMPersistentLifecycleTest.cpp).
 - `GCFSM.Lifecycle.Baseline` — базовый цикл `UGCFSMSubsystem`, `UGCFSMRootState`, `UGCFSM`, пауза/события, очистка при уничтожении `UWorld` и GC.
