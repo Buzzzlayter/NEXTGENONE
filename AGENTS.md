@@ -1,3 +1,4 @@
 - [NEXTGENONE](Source/NEXTGENONE/ARCHITECTURE.md)
 - [GameplayFoundation](Source/GameplayFoundation/ARCHITECTURE.md)
 - [UIModule](Source/UIModule/ARCHITECTURE.md)
+- [NextGenOneTests](Plugins/NextGenOneTests/ARCHITECTURE.md)

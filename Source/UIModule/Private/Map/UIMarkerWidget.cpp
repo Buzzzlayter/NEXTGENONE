@@ -42,6 +42,11 @@ void UUIMarkerWidget::SetMarkerModel(UUIMarkerModel* Model)
 	if (GetCachedWidget().IsValid()) RefreshPresentation();
 }
 
+void UUIMarkerWidget::SetIconAngle(float Angle)
+{
+	if (MarkerIcon) MarkerIcon->SetRenderTransformAngle(Angle);
+}
+
 void UUIMarkerWidget::GetModel(TSubclassOf<UUIMarkerModel> ModelClass, UUIMarkerModel*& OutModel)
 {
 	OutModel = IsValid(MarkerModel) && (!ModelClass || MarkerModel->IsA(ModelClass.Get())) ? MarkerModel.Get() : nullptr;

@@ -10,7 +10,7 @@
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHFSMStateComponentWorldResolutionTest, "UIModule.HFSM.StateComponentWorldResolution",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FHFSMStateComponentWorldResolutionTest::RunTest(const FString& Parameters)
 {

@@ -2,6 +2,8 @@
 
 Актуальный сетап личного инвентаря и отдельного состояния Storage: [InteractionUI.md](InteractionUI.md). Источник каждой панели назначает Inventory Window мounter; сама панель не выбирает между своим/внешним контейнером.
 
+Поддержка геймпада и план доработок управления слотами описаны в [Gamepad.md](Gamepad.md).
+
 ## Пакет консолидации — 2026-11-07
 
 Реализация пунктов [TechnicalTODO](../TechnicalTODO.md) сохранена коммитами. Подтверждены только статический просмотр, diff и синтаксис PowerShell runner; сборка C++, Data Validation, cook, Blueprint compilation и игра не запускались.

@@ -40,6 +40,11 @@ void UUIMarkerModel::NotifyMarkerChanged()
 	MarkerChanged.Broadcast(this, true);
 }
 
+void UUIMarkerModel::UpdateFromTransform(const FTransform& Transform)
+{
+	SetPosition(Transform.GetLocation());
+}
+
 void UUIMarkerModel::SetPosition(const FVector& Position)
 {
 	if (Position.ContainsNaN() || WorldPosition == Position) return;

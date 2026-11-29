@@ -69,8 +69,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Inventory|World") TSubclassOf<ANGItemPickup> DroppedPickupClass;
 	virtual void TickComponent(float Delta, ELevelTick Tick, FActorComponentTickFunction* ThisTick) override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Interaction", meta=(ClampMin="50",ClampMax="500")) float MaxDistance=350.f;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Interaction", meta=(ClampMin="0",ClampMax="100")) float CaptureRadius=45.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Interaction", meta=(ClampMin="50",ClampMax="500")) float MaxDistance=150.f;
 	UPROPERTY(BlueprintAssignable, Category="Interaction") FNGInteractionFocusChanged OnFocusChanged;
 	UPROPERTY(BlueprintAssignable, Category="Interaction") FNGInteractionResult OnInteractionResult;
 	UFUNCTION(BlueprintPure, Category="Interaction") AActor* GetFocusedActor() const { return FocusedActor.Get(); }

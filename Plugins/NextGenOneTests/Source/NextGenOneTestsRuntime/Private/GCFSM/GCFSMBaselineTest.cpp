@@ -15,7 +15,7 @@
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGCFSMBaselineTest, "GCFSM.Lifecycle.Baseline",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FGCFSMBaselineTest::RunTest(const FString& Parameters)
 {
