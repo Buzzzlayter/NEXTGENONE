@@ -40,7 +40,6 @@ public:
 	AActor* GetSourceActor() const { return SourceActor.Get(); }
 	FGuid GetMarkerId() const { return MarkerId; }
 	virtual bool ShouldReplicateMarker() const { return bReplicateMarker; }
-	virtual bool ShouldRegisterOnBeginPlay() const { return true; }
 	FName GetRecipientGroup() const { return RecipientGroup; }
 	virtual bool IsVisibleTo(const APlayerController& Viewer) const;
 	virtual FVector GetPosition() const { return WorldPosition; }
@@ -49,7 +48,6 @@ public:
 	virtual UTexture2D* GetIcon() const;
 	UClass* GetWidgetClass() const;
 	virtual UClass* GetWidgetClass(EUIMarkerSurface Surface) const;
-	virtual bool UsesWorldWidgetComponent() const { return false; }
 	virtual const FUIMarkerVisibilityRules* GetVisibility(EUIMarkerSurface Surface) const;
 	FUIMarkerChanged& OnMarkerChanged() { return MarkerChanged; }
 

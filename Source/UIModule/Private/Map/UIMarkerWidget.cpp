@@ -12,18 +12,19 @@
 #include "Map/UIMarkerModel.h"
 #include "Styling/CoreStyle.h"
 
-UCanvasPanelSlot* UUIMarkerWidget::Mount(UCanvasPanel* Canvas, APlayerController* Player, UUIMarkerModel* Model, EUIMarkerSurface Surface)
+UCanvasPanelSlot* UUIMarkerWidget::Mount(UCanvasPanel* Canvas, APlayerController* Player, UUIMarkerModel* Model, EUIMarkerSurface Surface,
+	const FVector2D& Position, const FVector2D& Alignment)
 {
 	auto* Widget = CreateWidget<UUIMarkerWidget>(Player, Model->GetWidgetClass(Surface));
 	if (!Widget) return nullptr;
 
 	Widget->SetMarkerModel(Model);
-	auto* CanvasSlot = Canvas->AddChildToCanvas(Widget);
-	if (CanvasSlot)
-	{
-		CanvasSlot->SetAutoSize(true);
-		CanvasSlot->SetAlignment(FVector2D(0.5, 0.5));
-	}
+	auto* SlotTemplate = NewObject<UCanvasPanelSlot>(Canvas, NAME_None, RF_Transient);
+	SlotTemplate->SetPosition(Position);
+	SlotTemplate->SetAlignment(Alignment);
+	SlotTemplate->SetAutoSize(true);
+	auto* CanvasSlot = Cast<UCanvasPanelSlot>(Canvas->AddChild(Widget, SlotTemplate));
+	if (CanvasSlot) Widget->ForceLayoutPrepass();
 	return CanvasSlot;
 }
 
@@ -70,6 +71,11 @@ void UUIMarkerWidget::NativeConstruct()
 	RefreshPresentation();
 }
 
+FText UUIMarkerWidget::GetDisplayLabel(const UUIMarkerModel* Model) const
+{
+	return Model->GetLabel();
+}
+
 void UUIMarkerWidget::RefreshPresentation()
 {
 	if (!IsValid(MarkerModel)) return;
@@ -80,7 +86,7 @@ void UUIMarkerWidget::RefreshPresentation()
 	}
 	if (MarkerLabel)
 	{
-		const FText& Label = MarkerModel->GetLabel();
+		const FText Label = GetDisplayLabel(MarkerModel.Get());
 		MarkerLabel->SetText(Label);
 		MarkerLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
