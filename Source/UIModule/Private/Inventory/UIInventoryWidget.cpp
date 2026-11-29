@@ -49,6 +49,12 @@ FReply UUIInventoryWidget::NativeOnPreviewMouseButtonDown(const FGeometry& Geome
 	if (Reply.IsEventHandled() || !SlotsList) return Reply;
 	auto* Source = SlotsList->FindSlotAt(Event.GetScreenSpacePosition());
 	if (!Source || !Source->ContainsItem() || Source->IsItemDragHidden()) return Reply;
+	if (Event.GetEffectingButton() == EKeys::LeftMouseButton && Event.IsControlDown())
+	{
+		ReleasePress();
+		Source->RequestOperation(EUIInventoryOperation::Drop);
+		return FReply::Handled().ReleaseMouseCapture();
+	}
 	if (Event.GetEffectingButton() == Source->GetSecondaryActionButton())
 		return Source->RequestOperation(EUIInventoryOperation::SecondaryAction) ? FReply::Handled() : Reply;
 	if (Event.GetEffectingButton() != Source->GetDragButton() || !OperationHandler.IsValid() || !GetOwningLocalPlayer()) return Reply;

@@ -7,15 +7,20 @@
 #include "GameFramework/PlayerController.h"
 #include "Widgets/SWidget.h"
 
-FReply UUIInventorySlotWidget::HandleQuickTransfer(const FGeometry&, const FPointerEvent& Event)
+FReply UUIInventorySlotWidget::HandleDoubleClick(const FGeometry&, const FPointerEvent& Event)
 {
-	return Event.GetEffectingButton() == EKeys::LeftMouseButton && RequestOperation(EUIInventoryOperation::QuickTransfer)
-		? FReply::Handled() : FReply::Unhandled();
+	if (Event.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+	if (Event.IsControlDown())
+	{
+		RequestOperation(EUIInventoryOperation::Drop);
+		return FReply::Handled();
+	}
+	return RequestOperation(EUIInventoryOperation::QuickTransfer) ? FReply::Handled() : FReply::Unhandled();
 }
 
 FReply UUIInventorySlotWidget::NativeOnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event)
 {
-	const FReply Reply = HandleQuickTransfer(Geometry, Event);
+	const FReply Reply = HandleDoubleClick(Geometry, Event);
 	return Reply.IsEventHandled() ? Reply : Super::NativeOnMouseButtonDoubleClick(Geometry, Event);
 }
 
@@ -104,7 +109,7 @@ void UUIInventorySlotWidget::NativeConstruct()
 	if (btn_Root)
 	{
 		if (const auto ButtonWidget = btn_Root->GetCachedWidget())
-			ButtonWidget->SetOnMouseDoubleClick(FPointerEventHandler::CreateUObject(this, &ThisClass::HandleQuickTransfer));
+			ButtonWidget->SetOnMouseDoubleClick(FPointerEventHandler::CreateUObject(this, &ThisClass::HandleDoubleClick));
 		btn_Root->OnClicked.AddUniqueDynamic(this, &ThisClass::PrimaryAction);
 		btn_Root->OnPressed.AddUniqueDynamic(this, &ThisClass::OnActionPressed);
 		btn_Root->OnReleased.AddUniqueDynamic(this, &ThisClass::OnActionReleased);

@@ -38,5 +38,5 @@ void UUIMarkerComponent::EndPlay(EEndPlayReason::Type EndPlayReason)
 
 void UUIMarkerComponent::HandleTransformUpdated(USceneComponent* UpdatedComponent, EUpdateTransformFlags UpdateFlags, ETeleportType Teleport)
 {
-	if (auto* Model = RegisteredModel.Get()) Model->SetPosition(GetComponentLocation());
+	if (auto* Model = RegisteredModel.Get()) Model->UpdateFromTransform(GetComponentTransform());
 }

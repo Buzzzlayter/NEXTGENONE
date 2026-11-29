@@ -3,12 +3,10 @@
 #include "Gameplay/Player/NGPlayerContext.h"
 #include "AbilitySystemComponent.h"
 #include "Gameplay/Interaction/NGItemPickup.h"
-#include "Gameplay/Combat/NGAimComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
-#include "GameFramework/Controller.h"
 #include "Input/PlayerInputSubsystem.h"
 #include "Misc/ScopeExit.h"
 #include "Engine/World.h"
@@ -59,63 +57,41 @@ bool UNGInteractionComponent::IsCurrentInteractor(bool bAuthority) const
 AActor* UNGInteractionComponent::FindTarget() const
 {
 	auto* Pawn = Cast<APawn>(GetOwner());
-	if (!IsCurrentInteractor(false) || !FMath::IsFinite(MaxDistance) || !FMath::IsFinite(CaptureRadius)) return nullptr;
-	FVector View,Direction;
-	const auto* Aim = Pawn->FindComponentByClass<UNGAimComponent>();
-	if (Aim)
-	{
-		if (!Aim->GetViewRay(View,Direction)) return nullptr;
-	}
-	else
-	{
-		FRotator ViewRotation;
-		Pawn->GetController()->GetPlayerViewPoint(View, ViewRotation);
-		Direction = ViewRotation.Vector();
-		if (View.ContainsNaN() || Direction.ContainsNaN() || !Direction.Normalize()) return nullptr;
-	}
-	FVector Eye; FRotator Rotation; Pawn->GetActorEyesViewPoint(Eye,Rotation);
-	const float Range=FMath::Clamp(MaxDistance,50.f,500.f);
-	const float Radius=FMath::Clamp(CaptureRadius,0.f,100.f);
-	const float RayLength=FVector::Distance(View,Eye)+Range;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(NGInteraction),false,Pawn);
-	TArray<AActor*> Attached; Pawn->GetAttachedActors(Attached); Params.AddIgnoredActors(Attached);
-	FHitResult Hit; GetWorld()->LineTraceSingleByChannel(Hit,View,View+Direction*RayLength,NGInteractionChannel,Params);
-	auto* Target=Hit.GetActor();
-	// A precise center hit wins. The wider capture only assists when the center misses an interactable.
-	if (ValidateTarget(Target)) return Target;
-	if (Radius<=0.f) return nullptr;
+	if (!IsCurrentInteractor(false) || !FMath::IsFinite(MaxDistance)) return nullptr;
+
+	const FVector Center = Pawn->GetActorLocation();
+	const float Range = FMath::Clamp(MaxDistance, 50.f, 500.f);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(NGInteraction), false, Pawn);
+	TArray<AActor*> Attached;
+	Pawn->GetAttachedActors(Attached);
+	Params.AddIgnoredActors(Attached);
+
 	TArray<FOverlapResult> Nearby;
-	GetWorld()->OverlapMultiByChannel(Nearby,Pawn->GetActorLocation(),FQuat::Identity,NGInteractionChannel,FCollisionShape::MakeSphere(Range),Params);
-	AActor* Best=nullptr; float BestScore=TNumericLimits<float>::Max(); TSet<AActor*> Visited;
-	for (const auto& Overlap:Nearby)
+	GetWorld()->OverlapMultiByChannel(Nearby, Center, FQuat::Identity, NGInteractionChannel, FCollisionShape::MakeSphere(Range), Params);
+	AActor* ClosestTarget = nullptr;
+	double ClosestDistanceSquared = TNumericLimits<double>::Max();
+	for (const FOverlapResult& Overlap : Nearby)
 	{
-		auto* Candidate=Overlap.GetActor();
-		if (!IsValid(Candidate) || Visited.Contains(Candidate)) continue;
-		Visited.Add(Candidate);
-		if (!Candidate->Implements<UNGInteractable>()) continue;
-		const FVector Offset=Candidate->GetActorLocation()-View;
-		const float Along=FVector::DotProduct(Offset,Direction);
-		if (Along<0.f || Along>RayLength) continue;
-		const float OffAxisSquared=(Offset-Direction*Along).SizeSquared();
-		if (OffAxisSquared>FMath::Square(Radius) || !ValidateTarget(Candidate)) continue;
-		FHitResult CameraLOS;
-		GetWorld()->LineTraceSingleByChannel(CameraLOS,View,Candidate->GetActorLocation(),NGInteractionChannel,Params);
-		if (CameraLOS.bBlockingHit && CameraLOS.GetActor()!=Candidate) continue;
-		const float Score=OffAxisSquared+FVector::DistSquared(Pawn->GetActorLocation(),Candidate->GetActorLocation())*.001f;
-		if (Score<BestScore) { BestScore=Score; Best=Candidate; }
+		auto* Candidate = Overlap.GetActor();
+		if (!IsValid(Candidate)) continue;
+		const double DistanceSquared = FVector::DistSquared(Center, Candidate->GetActorLocation());
+		if (DistanceSquared >= ClosestDistanceSquared || !ValidateTarget(Candidate)
+			|| !INGInteractable::Execute_CanInteract(Candidate, Pawn)) continue;
+
+		ClosestTarget = Candidate;
+		ClosestDistanceSquared = DistanceSquared;
 	}
-	return Best;
+	return ClosestTarget;
 }
 bool UNGInteractionComponent::ValidateTarget(AActor* Target) const
 {
 	const auto* Pawn = Cast<APawn>(GetOwner());
 	if (!IsCurrentInteractor(false) || !IsValid(Target) || !Target->IsA<ANGInteractableActor>() || Target->GetWorld()!=GetWorld() || !Target->GetIsReplicated() || !Target->Implements<UNGInteractable>() || !FMath::IsFinite(MaxDistance)) return false;
 	if (FVector::DistSquared(Pawn->GetActorLocation(),Target->GetActorLocation())>FMath::Square(FMath::Clamp(MaxDistance,50.f,500.f))) return false;
-	FVector Eye; FRotator Rotation; Pawn->GetActorEyesViewPoint(Eye,Rotation); Rotation=Pawn->GetController()->GetControlRotation();
-	const FVector ToTarget=Target->GetActorLocation()-Eye;
-	if (Eye.ContainsNaN() || Rotation.ContainsNaN() || ToTarget.ContainsNaN()) return false;
-	// A bounded view cone accommodates third-person camera parallax; never trust the client's camera position.
-	if (ToTarget.SizeSquared()>FMath::Square(40.f) && FVector::DotProduct(Rotation.Vector(),ToTarget.GetSafeNormal())<.5f) return false;
+	FVector Eye;
+	FRotator EyeRotation;
+	Pawn->GetActorEyesViewPoint(Eye, EyeRotation);
+	if (Eye.ContainsNaN() || Target->GetActorLocation().ContainsNaN()) return false;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(NGInteractionLOS),false,Pawn);
 	TArray<AActor*> Attached; Pawn->GetAttachedActors(Attached); Params.AddIgnoredActors(Attached);
 	FHitResult Hit; GetWorld()->LineTraceSingleByChannel(Hit,Eye,Target->GetActorLocation(),NGInteractionChannel,Params);

@@ -6,6 +6,7 @@
 #include "Network/UIReplicatedObject.h"
 #include "UIMarkerModel.generated.h"
 
+class AActor;
 class APlayerController;
 class UTexture2D;
 class UUIMarkerModel;
@@ -43,6 +44,8 @@ public:
 	FName GetRecipientGroup() const { return RecipientGroup; }
 	virtual bool IsVisibleTo(const APlayerController& Viewer) const;
 	virtual FVector GetPosition() const { return WorldPosition; }
+	virtual FVector GetMovementDirection() const { return FVector::ZeroVector; }
+	virtual void UpdateFromTransform(const FTransform& Transform);
 	void SetPosition(const FVector& Position);
 	virtual const FText& GetLabel() const { return Label; }
 	virtual UTexture2D* GetIcon() const;
@@ -57,6 +60,9 @@ protected:
 	UFUNCTION(BlueprintCallable, Category = "Marker", meta = (BlueprintProtected))
 	void NotifyMarkerChanged();
 
+	UFUNCTION()
+	void OnRep_WorldPosition();
+
 	UPROPERTY(EditAnywhere, ReplicatedUsing = NotifyMarkerChanged, Category = "Marker")
 	FUIMarkerVisibilityRules MapVisibility{0.f};
 
@@ -69,9 +75,6 @@ protected:
 private:
 	UPROPERTY(ReplicatedUsing = NotifyMarkerChanged)
 	TSubclassOf<UUIMarkerWidget> WorldWidgetClass;
-
-	UFUNCTION()
-	void OnRep_WorldPosition();
 
 	UPROPERTY(ReplicatedUsing = NotifyMarkerChanged)
 	FGuid MarkerId;

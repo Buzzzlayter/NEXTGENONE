@@ -32,6 +32,7 @@ public:
 		const FVector2D& Position = FVector2D::ZeroVector, const FVector2D& Alignment = FVector2D(0.5, 0.5));
 	static FVector2D GetEdgeAnchor(const FVector2D& ViewPosition);
 	void SetMarkerModel(UUIMarkerModel* Model);
+	void SetIconAngle(float Angle);
 
 	UFUNCTION(BlueprintCallable, Category = "Marker", meta = (DeterminesOutputType = "ModelClass", DynamicOutputParam = "OutModel", CompactNodeTitle = "GetModel"))
 	void GetModel(TSubclassOf<UUIMarkerModel> ModelClass, UUIMarkerModel*& OutModel);

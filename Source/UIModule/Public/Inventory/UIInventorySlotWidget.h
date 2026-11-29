@@ -52,7 +52,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> txt_count;
 	UPROPERTY(BlueprintReadOnly, Category="Inventory") FUIInventorySlotData Data;
 private:
-	FReply HandleQuickTransfer(const FGeometry& Geometry, const FPointerEvent& Event);
+	FReply HandleDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event);
 	void UpdateItemIcon();
 	void UpdateItemText();
 	void UpdateItemVisibility();

@@ -232,7 +232,8 @@ void UUILevelMapWidget::MountOrUpdateMarker(UUIMarkerModel* Model, EUIMarkerSurf
 	auto* Player = GetOwningPlayer();
 	if (!Source || !Player || !IsValid(Model)) return;
 	const FGuid Id = Model->GetMarkerId();
-	const FVector2D MapUV = Source->WorldToMapUV(Model->GetPosition());
+	const FVector Position = Model->GetPosition();
+	const FVector2D MapUV = Source->WorldToMapUV(Position);
 	const bool bOutside = !MapUVRegion.IsInsideOrOn(MapUV);
 	const auto* MarkerVisibility = Model->GetVisibility(Surface);
 	if (MapUV.ContainsNaN() || (bOutside && (!MarkerVisibility || !MarkerVisibility->bKeepAtEdge)))
@@ -285,6 +286,14 @@ void UUILevelMapWidget::MountOrUpdateMarker(UUIMarkerModel* Model, EUIMarkerSurf
 
 	if (CanvasSlot)
 	{
+		const FVector Direction = Model->GetMovementDirection();
+		if (!Direction.IsZero())
+		{
+			const FVector2D MapDirection = Source->WorldToMapUV(Position + Direction) - MapUV;
+			const double Angle = FMath::RadiansToDegrees(FMath::Atan2(MapDirection.X, -MapDirection.Y));
+			MarkerWidget->SetIconAngle(static_cast<float>(Angle));
+		}
+
 		const FVector2D ViewPosition = (MapUV - MapUVRegion.Min) / MapUVRegion.GetSize();
 		const FVector2D Anchor = bOutside ? UUIMarkerWidget::GetEdgeAnchor(ViewPosition) : ViewPosition;
 		FAnchors Anchors;
