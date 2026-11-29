@@ -69,14 +69,6 @@ void FGCFSMEditorModule::StartupModule()
 
 	FSlateStyleRegistry::RegisterSlateStyle(styleSet);
 
-	// Behaviour Tree node icons have to be added in the EditorStyle set (why did they hardcode that and make it that difficult???)
-	if (auto editorStyle = FSlateStyleRegistry::FindSlateStyle("EditorStyle"))
-	{
-		FSlateStyleSet& editorStyleSet = *static_cast<FSlateStyleSet*>(const_cast<ISlateStyle*>(editorStyle));
-		addIcon(editorStyleSet, "GCFSM.BTTaskIcon.LaunchFSM", "/GCFSM_LaunchFSM.png");
-		addIcon(editorStyleSet, "GCFSM.BTTaskIcon.TriggerEvent", "/GCFSM_TriggerEvent.png");
-	}
-
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomClassLayout("GCFSMTriggerEventNode", FOnGetDetailCustomizationInstance::CreateStatic(&IGCFSMDetailCustomization::MakeInstance));

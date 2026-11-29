@@ -26,7 +26,6 @@ namespace UnrealBuildTool.Rules
 					"GCFSM",
 					"Projects",
 					"PropertyEditor",
-					"EditorStyle",
 					"InputCore",
                     "ToolMenus",
                 });
