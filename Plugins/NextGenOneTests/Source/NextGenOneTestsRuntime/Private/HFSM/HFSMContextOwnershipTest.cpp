@@ -3,11 +3,13 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Components/ActorComponent.h"
+#include "Components/ActorTestSpawner.h"
 #include "HFSMStateComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "TestGameInstance.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -19,37 +21,27 @@
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHFSMContextOwnershipTest, "UIModule.HFSM.ContextOwnership",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FHFSMContextOwnershipTest::RunTest(const FString& Parameters)
 {
-	TStrongObjectPtr<UWorld> World(UWorld::CreateWorld(EWorldType::Game, false));
-	if (!TestNotNull(TEXT("Test world exists"), World.Get()))
-	{
-		return false;
-	}
-	APlayerController* FirstController = World->SpawnActor<APlayerController>();
-	APlayerController* OwnerController = World->SpawnActor<APlayerController>();
-	AHUD* HUD = World->SpawnActor<AHUD>();
-	APawn* UnpossessedPawn = World->SpawnActor<APawn>();
-	if (!FirstController || !OwnerController || !HUD || !UnpossessedPawn)
-	{
-		AddError(TEXT("Could not create context ownership test actors."));
-		World->DestroyWorld(false);
-		return false;
-	}
+	FActorTestSpawner Spawner;
+	Spawner.InitializeGameSubsystems();
+	UWorld* World = &Spawner.GetWorld();
+	APlayerController* FirstController = &Spawner.SpawnActor<APlayerController>();
+	APlayerController* OwnerController = &Spawner.SpawnActor<APlayerController>();
+	AHUD* HUD = &Spawner.SpawnActor<AHUD>();
+	APawn* UnpossessedPawn = &Spawner.SpawnActor<APawn>();
 	TStrongObjectPtr<ULocalPlayer> FirstPlayer(NewObject<ULocalPlayer>(GEngine));
 	TStrongObjectPtr<ULocalPlayer> OwnerPlayer(NewObject<ULocalPlayer>(GEngine));
-	FirstController->Player = FirstPlayer.Get();
-	OwnerController->Player = OwnerPlayer.Get();
-	FirstPlayer->PlayerController = FirstController;
-	OwnerPlayer->PlayerController = OwnerController;
+	FirstController->SetPlayer(FirstPlayer.Get());
+	OwnerController->SetPlayer(OwnerPlayer.Get());
 	FirstController->InputComponent = NewObject<UInputComponent>(FirstController);
 	OwnerController->InputComponent = NewObject<UInputComponent>(OwnerController);
 	HUD->PlayerOwner = OwnerController;
-	TStrongObjectPtr<ULayoutWidget> Widget(NewObject<ULayoutWidget>());
+	TStrongObjectPtr<ULayoutWidget> Widget(NewObject<ULayoutWidget>(OwnerController));
 	Widget->SetOwningPlayer(OwnerController);
-	UActorComponent* ActorComponent = NewObject<UActorComponent>(OwnerController);
+	UActorComponent* ActorComponent = NewObject<UInputComponent>(OwnerController);
 
 	TestEqual(TEXT("Controller resolves its own player"),
 		UHFSMLibrary::ResolveLocalPlayer(OwnerController), OwnerPlayer.Get());
@@ -61,8 +53,8 @@ bool FHFSMContextOwnershipTest::RunTest(const FString& Parameters)
 		UHFSMLibrary::ResolveLocalPlayer(Widget.Get()), OwnerPlayer.Get());
 	TestEqual(TEXT("Actor component resolves its owning actor's player"),
 		UHFSMLibrary::ResolveLocalPlayer(ActorComponent), OwnerPlayer.Get());
-	TestNull(TEXT("World does not select a player"), UHFSMLibrary::ResolveLocalPlayer(World.Get()));
-	TestNull(TEXT("World does not select an input subsystem"), UPlayerInputSubsystem::GetInputSubsystem(World.Get()));
+	TestNull(TEXT("World does not select a player"), UHFSMLibrary::ResolveLocalPlayer(World));
+	TestNull(TEXT("World does not select an input subsystem"), UPlayerInputSubsystem::GetInputSubsystem(World));
 	TestNull(TEXT("Unpossessed pawn does not fall back to another player"),
 		UHFSMLibrary::ResolveLocalPlayer(UnpossessedPawn));
 
@@ -95,7 +87,7 @@ bool FHFSMContextOwnershipTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Exit leaves another controller untouched"), FirstInput->GetNumActionBindings(), 1);
 	}
 
-	TStrongObjectPtr<UGCFSMRootState> WorldRoot(UGCFSMRootState::MakeRootStateObject(World.Get()));
+	TStrongObjectPtr<UGCFSMRootState> WorldRoot(UGCFSMRootState::MakeRootStateObject(World));
 	WorldRoot->SetPaused(true);
 	UGCFSM* WorldFSM = WorldRoot->MakeFSM(TEXT("WorldTest"), EGCFSMReplicationOptions::NonReplicated, Exec);
 	TStrongObjectPtr<UHFSMState> WorldState(Cast<UHFSMState>(UGCFSMState::MakeStateObject(
@@ -103,14 +95,13 @@ bool FHFSMContextOwnershipTest::RunTest(const FString& Parameters)
 	UHFSMStateComponent* GenericComponent = NewObject<UHFSMStateComponent>(WorldState.Get());
 	GenericComponent->Init(WorldState.Get());
 	TestEqual(TEXT("Generic component supports a world owner"), GenericComponent->GetContextOwner(),
-		static_cast<UObject*>(World.Get()));
+		static_cast<UObject*>(World));
 	FirstInput->BindAction(TEXT("Generic"), IE_Pressed, GenericComponent, &UHFSMStateComponent::OnEnter);
 	GenericComponent->Enter();
 	{
 		GenericComponent->Exit(NAME_None);
 		TestEqual(TEXT("Generic component does not manage player bindings"), FirstInput->GetNumActionBindings(), 2);
 	}
-	World->DestroyWorld(false);
 	return true;
 }
 

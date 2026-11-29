@@ -13,7 +13,7 @@
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHFSMStateComponentBaselineTest, "UIModule.HFSM.StateComponentBaseline",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FHFSMStateComponentBaselineTest::RunTest(const FString& Parameters)
 {

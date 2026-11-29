@@ -15,7 +15,7 @@
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHFSMComponentActivationTest, "UIModule.HFSM.ComponentActivation",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FHFSMComponentActivationTest::RunTest(const FString& Parameters)
 {
