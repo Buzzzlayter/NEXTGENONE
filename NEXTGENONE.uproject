@@ -30,6 +30,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "NEXTGENONETests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "UIModule",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
