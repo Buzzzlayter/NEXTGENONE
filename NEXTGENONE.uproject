@@ -5,7 +5,7 @@
 	"Description": "",
 	"Modules": [
 		{
-			"Name": "Authorization",
+			"Name": "OnlineServices",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
@@ -38,10 +38,17 @@
 	"Plugins": [
 		{
 			"Name": "OnlineSubsystemEOS",
-			"Enabled": true
+			"Enabled": false
 		},
 		{
 			"Name": "OnlineSubsystemSteam",
+			"Enabled": true,
+			"PlatformAllowList": [
+				"Win64"
+			]
+		},
+		{
+			"Name": "SteamSockets",
 			"Enabled": true,
 			"PlatformAllowList": [
 				"Win64"

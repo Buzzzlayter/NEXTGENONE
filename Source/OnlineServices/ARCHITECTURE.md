@@ -1,12 +1,12 @@
-# Authorization
+# OnlineServices
 
-`Authorization` — runtime-модуль авторизации и подключения игроков. Подсистема [UNGConnectionSubsystem](Public/Online/NGConnectionSubsystem.h) живёт в `GameInstance` и хранит состояние входа и группы при переходе между картами.
+`OnlineServices` — runtime-модуль онлайн-сервисов, авторизации, лобби и сетевого подключения игроков. Подсистема [UNGConnectionSubsystem](Public/Online/NGConnectionSubsystem.h) живёт в `GameInstance` и хранит состояние входа, группы и подключения при переходе между картами.
 
 ## Зависимости
 
-[`UIModule`](../UIModule/ARCHITECTURE.md) использует публичный API `Authorization` через `UNGConnectionPanel`. Панель отправляет команды подсистеме и подписывается на `OnStatusChanged` и `OnPartyChanged`. [`NEXTGENONE`](../NEXTGENONE/ARCHITECTURE.md) монтирует панель в экран **Esc → Настройки** через `UNGSettingsScreenMounter`.
+[`UIModule`](../UIModule/ARCHITECTURE.md) использует публичный API `OnlineServices` через `UNGConnectionPanel`. Панель отправляет команды подсистеме и подписывается на `OnStatusChanged` и `OnPartyChanged`. [`NEXTGENONE`](../NEXTGENONE/ARCHITECTURE.md) использует `OnlineServices` для сценариев подключения/лобби и монтирует панель в экран **Esc → Настройки** через `UNGSettingsScreenMounter`.
 
-`Authorization` использует Engine, EngineSettings и Unreal Online Subsystem. Провайдеры Steam и EOS включаются на уровне проекта. Публичный API доступен через `Online/NGConnectionSubsystem.h`.
+`OnlineServices` использует Engine, EngineSettings и Unreal Online Subsystem. Провайдеры Steam и EOS включаются на уровне проекта. Публичный API доступен через `Online/NGConnectionSubsystem.h`.
 
 ## Вход и группа
 

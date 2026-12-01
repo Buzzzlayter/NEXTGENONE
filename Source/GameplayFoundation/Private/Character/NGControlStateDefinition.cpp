@@ -39,9 +39,16 @@ bool UNGControlStateDefinition::ValidateResources(FString& Error) const
 	Error.Reset(); return true;
 }
 
-FGameplayTag UNGControlStateDefinition::GetPresentationCueTag() const
+void UNGControlStateDefinition::ExecutePresentationCue(AActor* Target) const
 {
-	return PresentationCue ? PresentationCue.GetDefaultObject()->GameplayCueTag : FGameplayTag();
+	if (!IsValid(Target) || !PresentationCue) return;
+	UGameplayCueNotify_Static* Cue = PresentationCue.GetDefaultObject();
+	if (!Cue->HandlesEvent(EGameplayCueEvent::Executed)) return;
+	FGameplayCueParameters Parameters;
+	Parameters.SourceObject = Target;
+	Parameters.OriginalTag = Cue->GameplayCueTag;
+	Parameters.MatchedTagName = Cue->GameplayCueTag;
+	Cue->HandleGameplayCue(Target, EGameplayCueEvent::Executed, Parameters);
 }
 
 bool UNGControlStateDefinition::ValidateInputMappings(const UNGGameplayInputConfig* InputConfig, FString& Error) const

@@ -5,6 +5,8 @@
 #include "GameplayEffect.h"
 #include "NGDeathAbility.generated.h"
 
+class UNGControlStateDefinition;
+
 /** Grant in Dead's ControlStateDefinition, with bActivateOnEnter and no InputTag. */
 UCLASS(Blueprintable)
 class NEXTGENONE_API UNGDeathAbility : public UGameplayAbility
@@ -27,8 +29,7 @@ protected:
 private:
 	bool IsValidStateAvatar(const FGameplayAbilityActorInfo* Info, FGameplayAbilitySpecHandle Handle) const;
 	TWeakObjectPtr<AActor> DeathPawn;
-	TWeakObjectPtr<UAbilitySystemComponent> DeathASC;
-	FGameplayTag PresentationTag;
+	TWeakObjectPtr<const UNGControlStateDefinition> DeathStateDefinition;
 };
 UCLASS()
 class NEXTGENONE_API UNGDeadStateEffect : public UGameplayEffect
