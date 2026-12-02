@@ -1,4 +1,4 @@
-﻿// Exclusive publisher - Forward Gateway, LLC
+// Exclusive publisher - Forward Gateway, LLC
 using UnrealBuildTool;
 
 public class UIModule : ModuleRules
@@ -42,7 +42,7 @@ public class UIModule : ModuleRules
                 "Slate",
                 "SlateCore",
                 "DeveloperSettings",
-                "Authorization",
+                "OnlineServices",
             }
         );
     }

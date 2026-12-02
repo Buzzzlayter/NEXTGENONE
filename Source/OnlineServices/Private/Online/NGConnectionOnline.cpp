@@ -8,32 +8,35 @@
 #include "GameMapsSettings.h"
 #include "Interfaces/OnlineIdentityInterface.h"
 #include "Interfaces/OnlineSessionInterface.h"
-#include "Interfaces/OnlineUserInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Char.h"
-#include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
-#include "Misc/Parse.h"
 #include "Online/OnlineSessionNames.h"
 #include "OnlineSessionSettings.h"
 #include "OnlineSubsystem.h"
+
+#if defined(NG_WITH_STEAM_LOBBY_MEMBERS)
+THIRD_PARTY_INCLUDES_START
+#include "steam/steam_api.h"
+THIRD_PARTY_INCLUDES_END
+#endif
 
 namespace
 {
 	const FName PartySession(TEXT("NGParty"));
 	const FName PartyCodeKey(TEXT("NG_PARTY_CODE"));
 	const FName MatchReadyKey(TEXT("NG_MATCH_READY"));
-	const FName MemberNameKey(TEXT("NG_MEMBER_NAME"));
+	const FName SteamProvider(TEXT("STEAM"));
 
-	IOnlineIdentityPtr GetIdentity(FName Provider = TEXT("EOS"))
+	IOnlineIdentityPtr GetIdentity()
 	{
-		auto* Subsystem = IOnlineSubsystem::Get(Provider);
+		auto* Subsystem = IOnlineSubsystem::Get(SteamProvider);
 		return Subsystem ? Subsystem->GetIdentityInterface() : nullptr;
 	}
 
 	IOnlineSessionPtr GetSessions()
 	{
-		auto* Subsystem = IOnlineSubsystem::Get(TEXT("EOS"));
+		auto* Subsystem = IOnlineSubsystem::Get(SteamProvider);
 		return Subsystem ? Subsystem->GetSessionInterface() : nullptr;
 	}
 }
@@ -48,8 +51,7 @@ bool UNGConnectionSubsystem::BindOnline()
 		[this](FName SessionName, bool bSuccess)
 		{
 			if (SessionName != PartySession || OnlineAction != EOnlineAction::Create) return;
-			if (bSuccess) SharePartyProfile(TEXT("Группа создана. Передайте код другому игроку."));
-			else FinishOnlineAction(TEXT("EOS не удалось создать группу."));
+			FinishOnlineAction(bSuccess ? TEXT("Группа создана. Передайте код другому игроку.") : TEXT("Steam не удалось создать группу."));
 		}));
 	FindHandle = Sessions->AddOnFindSessionsCompleteDelegate_Handle(FOnFindSessionsCompleteDelegate::CreateWeakLambda(this,
 		[this](bool bSuccess)
@@ -75,25 +77,19 @@ bool UNGConnectionSubsystem::BindOnline()
 		[this](FName SessionName, EOnJoinSessionCompleteResult::Type Result)
 		{
 			if (SessionName != PartySession || OnlineAction != EOnlineAction::Join) return;
-			if (Result == EOnJoinSessionCompleteResult::Success) SharePartyProfile(TEXT("Вы в группе."));
-			else FinishOnlineAction(TEXT("EOS не удалось подключить вас к группе."));
+			FinishOnlineAction(Result == EOnJoinSessionCompleteResult::Success ? TEXT("Вы в группе.") : TEXT("Steam не удалось подключить вас к группе."));
 		}));
 	LeaveHandle = Sessions->AddOnDestroySessionCompleteDelegate_Handle(FOnDestroySessionCompleteDelegate::CreateWeakLambda(this,
 		[this](FName SessionName, bool bSuccess)
 		{
 			if (SessionName != PartySession || OnlineAction != EOnlineAction::Leave) return;
 			if (bSuccess && GetWorld() && GetWorld()->GetNetMode() != NM_Standalone) Disconnect();
-			FinishOnlineAction(bSuccess ? TEXT("Вы вышли из группы.") : TEXT("EOS не удалось выполнить выход из группы."));
+			FinishOnlineAction(bSuccess ? TEXT("Вы вышли из группы.") : TEXT("Steam не удалось выполнить выход из группы."));
 		}));
 	UpdateHandle = Sessions->AddOnUpdateSessionCompleteDelegate_Handle(FOnUpdateSessionCompleteDelegate::CreateWeakLambda(this,
 		[this](FName SessionName, bool bSuccess)
 		{
 			if (SessionName != PartySession) return;
-			if (OnlineAction == EOnlineAction::ShareProfile)
-			{
-				FinishOnlineAction(GetStatus().ToString());
-				return;
-			}
 			if (OnlineAction != EOnlineAction::Publish) return;
 			bStartingPartyMatch = false;
 			if (!bSuccess)
@@ -109,8 +105,6 @@ bool UNGConnectionSubsystem::BindOnline()
 
 void UNGConnectionSubsystem::UnbindOnline()
 {
-	if (LoginHandle.IsValid())
-		if (const auto Identity = GetIdentity()) Identity->ClearOnLoginCompleteDelegate_Handle(OnlineUser, LoginHandle);
 	if (CreateHandle.IsValid())
 	{
 		if (const auto Sessions = GetSessions())
@@ -125,76 +119,25 @@ void UNGConnectionSubsystem::UnbindOnline()
 	PartySearch.Reset();
 }
 
-void UNGConnectionSubsystem::SignIn(APlayerController* Player, bool bSteam)
+void UNGConnectionSubsystem::SignInSteam(APlayerController* Player)
 {
-	if (IsOnlineBusy() || bInParty || !Player || Player->GetGameInstance() != GetGameInstance() || !Player->GetLocalPlayer()) return;
+	if (IsOnlineBusy() || bInParty || !Player || Player->GetGameInstance() != GetGameInstance() || !Player->IsLocalController()) return;
+	ULocalPlayer* LocalPlayer = Player->GetLocalPlayer();
+	if (!LocalPlayer) return;
+
 	const auto Identity = GetIdentity();
-	if (!Identity || !BindOnline())
+	const int32 LocalUser = LocalPlayer->GetControllerId();
+	const auto AccountId = Identity ? Identity->GetUniquePlayerId(LocalUser) : nullptr;
+	if (!AccountId.IsValid() || Identity->GetLoginStatus(LocalUser) != ELoginStatus::LoggedIn || !BindOnline())
 	{
-		SetStatus(TEXT("EOS недоступен. Для онлайн-входа нужен настроенный продукт Epic Online Services."));
-		return;
-	}
-	OnlinePlayer = Player->GetLocalPlayer();
-	OnlineUser = Player->GetLocalPlayer()->GetControllerId();
-	if (IsOnlineSignedIn())
-	{
-		SetStatus(TEXT("Вы уже вошли в систему."));
-		return;
-	}
-	OnlineAction = EOnlineAction::Login;
-	bSteamSignIn = bSteam;
-	LoginHandle = Identity->AddOnLoginCompleteDelegate_Handle(OnlineUser, FOnLoginCompleteDelegate::CreateUObject(this, &ThisClass::LoginComplete));
-	SetStatus(bSteam ? TEXT("Вход через Steam…") : TEXT("Вход через Epic Games…"));
-	if (bSteam)
-	{
-		const auto SteamIdentity = GetIdentity(TEXT("STEAM"));
-		if (!SteamIdentity || SteamIdentity->GetLoginStatus(OnlineUser) != ELoginStatus::LoggedIn)
-		{
-			Identity->ClearOnLoginCompleteDelegate_Handle(OnlineUser, LoginHandle);
-			LoginHandle.Reset();
-			FinishOnlineAction(TEXT("Steam недоступен. Запустите игру из Steam под своим аккаунтом."));
-			return;
-		}
-		SteamIdentity->GetLinkedAccountAuthToken(OnlineUser, TEXT("WebAPI:epiconlineservices"), IOnlineIdentity::FOnGetLinkedAccountAuthTokenCompleteDelegate::CreateWeakLambda(this,
-			[this, Identity](int32 LocalUser, bool bSuccess, const FExternalAuthToken& Token)
-			{
-				if (LocalUser != OnlineUser || OnlineAction != EOnlineAction::Login) return;
-				if (bSuccess && Token.HasTokenString()
-					&& Identity->Login(LocalUser, FOnlineAccountCredentials(TEXT("externalauth:SteamSessionTicket"), FString(), Token.TokenString))) return;
-				if (OnlineAction != EOnlineAction::Login) return;
-				Identity->ClearOnLoginCompleteDelegate_Handle(OnlineUser, LoginHandle);
-				LoginHandle.Reset();
-				FinishOnlineAction(TEXT("Не удалось передать вход Steam в EOS."));
-			}));
+		SetStatus(TEXT("Подключите Steam и войдите в свой аккаунт. Затем запустите игру с поддержкой Steam."));
 		return;
 	}
 
-	FString LauncherAuthType;
-	FParse::Value(FCommandLine::Get(), TEXT("AUTH_TYPE="), LauncherAuthType);
-	const bool bStarted = LauncherAuthType.Equals(TEXT("exchangecode"), ESearchCase::IgnoreCase)
-		? Identity->AutoLogin(OnlineUser)
-		: Identity->Login(OnlineUser, FOnlineAccountCredentials(TEXT("accountportal"), FString(), FString()));
-	if (!bStarted && OnlineAction == EOnlineAction::Login)
-	{
-		Identity->ClearOnLoginCompleteDelegate_Handle(OnlineUser, LoginHandle);
-		LoginHandle.Reset();
-		FinishOnlineAction(TEXT("Не удалось открыть вход Epic Games."));
-	}
-}
-
-void UNGConnectionSubsystem::LoginComplete(int32 LocalUser, bool bSuccess, const FUniqueNetId&, const FString&)
-{
-	if (LocalUser != OnlineUser || OnlineAction != EOnlineAction::Login) return;
-	const auto Identity = GetIdentity();
-	if (Identity) Identity->ClearOnLoginCompleteDelegate_Handle(OnlineUser, LoginHandle);
-	LoginHandle.Reset();
-	const auto AccountId = Identity && bSuccess ? Identity->GetUniquePlayerId(OnlineUser) : nullptr;
-	const auto ProfileIdentity = bSteamSignIn && AccountId.IsValid() ? GetIdentity(TEXT("STEAM")) : Identity;
-	OnlineNickname = ProfileIdentity && AccountId.IsValid() ? ProfileIdentity->GetPlayerNickname(OnlineUser).Left(40) : FString();
-	if (auto* LocalPlayer = OnlinePlayer.Get(); LocalPlayer && AccountId.IsValid())
-		LocalPlayer->SetCachedUniqueNetId(FUniqueNetIdRepl(AccountId));
-	FinishOnlineAction(AccountId.IsValid() ? TEXT("Вы вошли. Создайте группу или введите код.")
-		: TEXT("Вход EOS не завершён. Проверьте аккаунт и настройки продукта."));
+	OnlinePlayer = LocalPlayer;
+	OnlineUser = LocalUser;
+	LocalPlayer->SetCachedUniqueNetId(FUniqueNetIdRepl(AccountId));
+	FinishOnlineAction(TEXT("Steam подключён. Создайте группу или введите код."));
 }
 
 bool UNGConnectionSubsystem::IsOnlineSignedIn() const
@@ -304,24 +247,6 @@ void UNGConnectionSubsystem::FinishOnlineAction(const FString& Message)
 	SetStatus(Message);
 }
 
-void UNGConnectionSubsystem::SharePartyProfile(const FString& Message)
-{
-	const auto Sessions = GetSessions();
-	const auto* Session = Sessions ? Sessions->GetNamedSession(PartySession) : nullptr;
-	const auto Identity = GetIdentity();
-	const auto Id = Identity ? Identity->GetUniquePlayerId(OnlineUser) : nullptr;
-	if (Session && Id.IsValid() && !OnlineNickname.IsEmpty())
-	{
-		FOnlineSessionSettings Settings = Session->SessionSettings;
-		Settings.MemberSettings.FindOrAdd(Id.ToSharedRef()).Add(MemberNameKey,
-			FOnlineSessionSetting(OnlineNickname, EOnlineDataAdvertisementType::ViaOnlineService));
-		OnlineAction = EOnlineAction::ShareProfile;
-		SetStatus(Message);
-		if (Sessions->UpdateSession(PartySession, Settings) || OnlineAction != EOnlineAction::ShareProfile) return;
-	}
-	FinishOnlineAction(Message);
-}
-
 void UNGConnectionSubsystem::RefreshParty()
 {
 	const auto Sessions = CreateHandle.IsValid() ? GetSessions() : nullptr;
@@ -338,26 +263,32 @@ void UNGConnectionSubsystem::RefreshParty()
 	{
 		const auto Identity = GetIdentity();
 		const auto LocalId = Identity ? Identity->GetUniquePlayerId(OnlineUser) : nullptr;
-		const auto* EOS = IOnlineSubsystem::Get(TEXT("EOS"));
-		const auto Users = EOS ? EOS->GetUserInterface() : nullptr;
 		bPartyLeader = LocalId.IsValid() && Session->OwningUserId.IsValid() && *LocalId == *Session->OwningUserId;
 		Session->SessionSettings.Get(PartyCodeKey, PartyCode);
 		Session->SessionSettings.Get(MatchReadyKey, bPartyMatchReady);
-		for (const auto& Member : Session->SessionSettings.MemberSettings)
+#if defined(NG_WITH_STEAM_LOBBY_MEMBERS)
+		const CSteamID LobbyId(FCString::Strtoui64(*Session->GetSessionIdStr(), nullptr, 10));
+		auto* Matchmaking = SteamMatchmaking();
+		auto* Friends = SteamFriends();
+		if (LobbyId.IsValid() && Matchmaking && Friends)
 		{
-			const auto& Id = *Member.Key;
-			const bool bLocal = LocalId.IsValid() && *LocalId == Id;
-			const bool bLeader = Session->OwningUserId.IsValid() && *Session->OwningUserId == Id;
-			FString Name;
-			if (const auto* Setting = Member.Value.Find(MemberNameKey)) Setting->Data.GetValue(Name);
-			if (Name.IsEmpty() && Users)
-				if (const auto Profile = Users->GetUserInfo(OnlineUser, Id)) Name = Profile->GetDisplayName();
-			if (Name.IsEmpty() && bLocal) Name = OnlineNickname;
-			if (Name.IsEmpty() && bLocal && Identity) Name = Identity->GetPlayerNickname(OnlineUser);
-			if (Name.IsEmpty() && bLeader) Name = Session->OwningUserName;
-			if (Name.IsEmpty() || Name == Id.ToString()) Name = bLocal ? TEXT("Вы") : TEXT("Участник");
-			Members.Add({Id.ToString(), Name.Left(40), bLeader, bLocal});
+			const FString LocalIdText = LocalId.IsValid() ? LocalId->ToString() : FString();
+			const CSteamID OwnerId = Matchmaking->GetLobbyOwner(LobbyId);
+			const int32 MemberCount = Matchmaking->GetNumLobbyMembers(LobbyId);
+			for (int32 Index = 0; Index < MemberCount; ++Index)
+			{
+				const CSteamID MemberId = Matchmaking->GetLobbyMemberByIndex(LobbyId, Index);
+				if (!MemberId.IsValid()) continue;
+				const FString MemberIdText = LexToString(MemberId.ConvertToUint64());
+				const bool bLocal = MemberIdText == LocalIdText;
+				const bool bLeader = MemberId == OwnerId;
+				FString Name = UTF8_TO_TCHAR(Friends->GetFriendPersonaName(MemberId));
+				if (Name.IsEmpty() && bLocal) Name = Identity->GetPlayerNickname(OnlineUser);
+				if (Name.IsEmpty()) Name = bLocal ? TEXT("Вы") : TEXT("Участник");
+				Members.Add({MemberIdText, Name.Left(40), bLeader, bLocal});
+			}
 		}
+#endif
 		Members.Sort([](const FNGPartyMember& A, const FNGPartyMember& B)
 		{
 			if (A.bLeader != B.bLeader) return A.bLeader;

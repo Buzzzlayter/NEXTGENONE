@@ -1,11 +1,9 @@
 #include "NGCharacterStateMachineComponent.h"
 #include "NGCharacterStateResources.h"
 #include "AbilitySystem/NGAbilitySystem.h"
-#include "AbilitySystemGlobals.h"
 #include "Character/NGControlStateDefinition.h"
 #include "GameFramework/Pawn.h"
 #include "Gameplay/AbilitySystem/NGPlayerAbilitySystem.h"
-#include "GameplayCueManager.h"
 #include "GameplayTags/NGGameplayTags.h"
 #include "Net/UnrealNetwork.h"
 
@@ -164,8 +162,7 @@ void UNGCharacterStateMachineComponent::RestorePresentation() const
 		|| !ActiveResources || !ActiveResources->IsEntryReady()) return;
 	const auto* Definition = ActiveResources->GetDefinition();
 	if (Definition->StateTag != ControlState.Tag) return;
-	const FGameplayTag Cue = Definition->GetPresentationCueTag();
-	if (Cue.IsValid()) UAbilitySystemGlobals::Get().GetGameplayCueManager()->HandleGameplayCue(GetOwner(), Cue, EGameplayCueEvent::Executed, FGameplayCueParameters());
+	Definition->ExecutePresentationCue(GetOwner());
 }
 
 const UNGControlStateDefinition* UNGCharacterStateMachineComponent::GetAbilityStateDefinition(const UAbilitySystemComponent* ASC, const FGameplayAbilitySpecHandle& Handle) const

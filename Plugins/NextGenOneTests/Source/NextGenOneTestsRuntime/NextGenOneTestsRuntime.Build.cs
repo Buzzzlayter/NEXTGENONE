@@ -17,6 +17,7 @@ public class NextGenOneTestsRuntime : ModuleRules
 				"GameplayTags",
 				"GameplayTasks",
 				"GameplayFoundation",
+				"OnlineServices",
 				"NEXTGENONE",
 				"GCFSM",
 				"UIModule",

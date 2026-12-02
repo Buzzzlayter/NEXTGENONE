@@ -107,7 +107,7 @@
 | **NEXTGENONE** | Основной игровой модуль: GameMode, PlayerController, PlayerState, Character, GAS-способности, баллистика, экипировка, интеракция, команды, AI-боты | [Source/NEXTGENONE/ARCHITECTURE.md](Source/NEXTGENONE/ARCHITECTURE.md) |
 | **GameplayFoundation** | Независимое runtime-ядро (без зависимостей от проектных классов, ALS, `UIModule` и `GCFSM`): общие GAS-теги, атрибуты, конфиги состояний, Enhanced Input, серверный `FastArray`-инвентарь и фрагменты предметов | [Source/GameplayFoundation/ARCHITECTURE.md](Source/GameplayFoundation/ARCHITECTURE.md) |
 | **UIModule** | Общие механизмы UI и HFSM: базовые состояния (`UHFSMState`), `UPlayerInputSubsystem`, шаблоны и монтирование виджетов, UI-слоты инвентаря, подсистема маркеров | [Source/UIModule/ARCHITECTURE.md](Source/UIModule/ARCHITECTURE.md) |
-| **Authorization** | Авторизация (Steam, Epic Games), EOS Lobby (до 4 игроков) и прямое подключение по IPv4/DNS (`UNGConnectionSubsystem`, `UNGConnectionPanel`) | [Source/Authorization/ARCHITECTURE.md](Source/Authorization/ARCHITECTURE.md) |
+| **OnlineServices** | Авторизация (Steam, Epic Games), EOS Lobby (до 4 игроков) и прямое подключение по IPv4/DNS (`UNGConnectionSubsystem`, `UNGConnectionPanel`) | [Source/OnlineServices/ARCHITECTURE.md](Source/OnlineServices/ARCHITECTURE.md) |
 | **GameSettings** | Пользовательские настройки игры (`UNGGameUserSettings`), аудио/модуляция, настройки управления | — |
 | **CommonLoadingScreen** | Экран загрузки и его настройки (`CommonLoadingScreenSettings`) | — |
 

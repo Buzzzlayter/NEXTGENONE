@@ -3,8 +3,6 @@
 #include "AbilitySystem/NGAbilitySystem.h"
 #include "Gameplay/StateMachine/NGCharacterStateMachineComponent.h"
 #include "Character/NGControlStateDefinition.h"
-#include "AbilitySystemGlobals.h"
-#include "GameplayCueManager.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 UNGDeadStateEffect::UNGDeadStateEffect()
@@ -49,10 +47,8 @@ void UNGDeathAbility::ActivateAbility(FGameplayAbilitySpecHandle Handle, const F
         return;
     }
     DeathPawn = Info->AvatarActor;
-    DeathASC = Info->AbilitySystemComponent;
     const auto* Machine = DeathPawn->FindComponentByClass<UNGCharacterStateMachineComponent>();
-    const auto* Definition = Machine->GetAbilityStateDefinition(DeathASC.Get(), Handle);
-    PresentationTag = Definition ? Definition->GetPresentationCueTag() : FGameplayTag();
+    DeathStateDefinition = Machine->GetAbilityStateDefinition(Info->AbilitySystemComponent.Get(), Handle);
     Info->AbilitySystemComponent->CancelAbilities(nullptr, nullptr, this);
     HandleDeath();
 }
@@ -66,12 +62,8 @@ void UNGDeathAbility::HandleDeath_Implementation()
 void UNGDeathAbility::StartDeathRagdoll()
 {
     AActor* Pawn = DeathPawn.Get();
-    if (!Pawn || !Pawn->HasAuthority() || !PresentationTag.IsValid()) return;
-    FGameplayCueParameters Params; Params.SourceObject = Pawn;
-    if (auto* ASC = DeathASC.Get(); ASC && ASC->GetAvatarActor() == Pawn)
-        ASC->ExecuteGameplayCue(PresentationTag, Params);
-    else
-        UAbilitySystemGlobals::Get().GetGameplayCueManager()->HandleGameplayCue(Pawn, PresentationTag, EGameplayCueEvent::Executed, Params);
+    const auto* Definition = DeathStateDefinition.Get();
+    if (Pawn && Pawn->HasAuthority() && Definition) Definition->ExecutePresentationCue(Pawn);
 }
 
 void UNGDeathAbility::EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* Info,
@@ -80,6 +72,6 @@ void UNGDeathAbility::EndAbility(FGameplayAbilitySpecHandle Handle, const FGamep
     if (!IsActive()) return;
     // Default presentation already requested it; only interrupted sequences need finalization here.
     if (bCancelled) StartDeathRagdoll();
-    DeathPawn.Reset(); DeathASC.Reset(); PresentationTag = FGameplayTag();
+    DeathPawn.Reset(); DeathStateDefinition.Reset();
     Super::EndAbility(Handle, Info, Activation, bReplicateEnd, bCancelled);
 }

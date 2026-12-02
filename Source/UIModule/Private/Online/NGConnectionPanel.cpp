@@ -34,10 +34,8 @@ TSharedRef<SWidget> UNGConnectionPanel::RebuildWidget()
 		Body->AddChild(PartyHeading);
 		auto* LoginButtons = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Body->AddChild(LoginButtons);
-		SteamButton = Button(LoginButtons, TEXT("  Войти через Steam  "));
+		SteamButton = Button(LoginButtons, TEXT("  Подключить Steam  "));
 		SteamButton->OnClicked.AddDynamic(this, &ThisClass::SignInSteam);
-		EpicButton = Button(LoginButtons, TEXT("  Войти через Epic Games  "));
-		EpicButton->OnClicked.AddDynamic(this, &ThisClass::SignInEpic);
 		auto* GroupButtons = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Body->AddChild(GroupButtons);
 		CreateButton = Button(GroupButtons, TEXT("  Создать группу  "));
@@ -63,6 +61,11 @@ TSharedRef<SWidget> UNGConnectionPanel::RebuildWidget()
 		auto* DirectButtons=WidgetTree->ConstructWidget<UHorizontalBox>(); Body->AddChild(DirectButtons);
 		Button(DirectButtons, TEXT("  Подключиться  "))->OnClicked.AddDynamic(this,&ThisClass::Connect);
 		Button(DirectButtons, TEXT("  Отключиться  "))->OnClicked.AddDynamic(this,&ThisClass::Disconnect);
+
+		auto* FooterButtons = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Body->AddChildToVerticalBox(FooterButtons)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+		BackButton = Button(FooterButtons, TEXT("  Назад  "));
+		BackButton->OnClicked.AddDynamic(this, &ThisClass::Back);
 	}
 	Address=Cast<UEditableTextBox>(WidgetTree->FindWidget(TEXT("ServerAddress"))); Message=Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("ConnectionStatus")));
 	return Super::RebuildWidget();
@@ -100,12 +103,22 @@ void UNGConnectionPanel::Disconnect()
 	}
 	Connection->Disconnect();
 }
-void UNGConnectionPanel::SignInSteam() { if (Connection.IsValid()) Connection->SignIn(GetOwningPlayer(), true); }
-void UNGConnectionPanel::SignInEpic() { if (Connection.IsValid()) Connection->SignIn(GetOwningPlayer(), false); }
+void UNGConnectionPanel::SignInSteam() { if (Connection.IsValid()) Connection->SignInSteam(GetOwningPlayer()); }
 void UNGConnectionPanel::CreateParty() { if (Connection.IsValid()) Connection->CreateParty(); }
 void UNGConnectionPanel::JoinParty() { if (Connection.IsValid() && PartyCodeInput) Connection->JoinParty(PartyCodeInput->GetText().ToString()); }
 void UNGConnectionPanel::PlayParty() { if (Connection.IsValid()) Connection->PlayParty(); }
 void UNGConnectionPanel::LeaveParty() { if (Connection.IsValid()) Connection->LeaveParty(); }
+void UNGConnectionPanel::Back() { SendStateEvent(BackEvent); }
+
+FReply UNGConnectionPanel::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	if (!Event.IsRepeat() && Event.GetKey() == EKeys::Escape)
+	{
+		Back();
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(Geometry, Event);
+}
 void UNGConnectionPanel::StatusChanged(FText Text)
 {
 	if (Message) Message->SetText(Text);
@@ -123,7 +136,6 @@ void UNGConnectionPanel::RefreshParty()
 	const bool bMatchReady = Network->IsPartyMatchReady();
 	const bool bStandalone = GetWorld() && GetWorld()->GetNetMode() == NM_Standalone;
 	SteamButton->SetIsEnabled(!bBusy && !bSignedIn && bStandalone);
-	EpicButton->SetIsEnabled(!bBusy && !bSignedIn && bStandalone);
 	CreateButton->SetIsEnabled(!bBusy && bSignedIn && !bInParty && bStandalone);
 	JoinButton->SetIsEnabled(!bBusy && bSignedIn && !bInParty && bStandalone);
 	PartyCodeInput->SetIsReadOnly(bInParty);

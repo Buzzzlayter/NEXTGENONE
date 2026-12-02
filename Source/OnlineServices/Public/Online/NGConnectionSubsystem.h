@@ -7,7 +7,6 @@
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FNGConnectionStatus,FText,Message);
 
 class FOnlineSessionSearch;
-class FUniqueNetId;
 
 struct FNGPartyMember
 {
@@ -19,7 +18,7 @@ struct FNGPartyMember
 };
 
 UCLASS(Config=GameUserSettings)
-class AUTHORIZATION_API UNGConnectionSubsystem : public UGameInstanceSubsystem, public FTickableGameObject
+class ONLINESERVICES_API UNGConnectionSubsystem : public UGameInstanceSubsystem, public FTickableGameObject
 {
 	GENERATED_BODY()
 public:
@@ -36,7 +35,7 @@ public:
 	UFUNCTION(BlueprintPure,Category="Network") bool IsConnecting() const { return bConnecting; }
 	UPROPERTY(BlueprintAssignable,Category="Network") FNGConnectionStatus OnStatusChanged;
 	UPROPERTY(Config,BlueprintReadOnly,Category="Network") FString LastAddress=TEXT("127.0.0.1:7777");
-	void SignIn(APlayerController* Player, bool bSteam);
+	void SignInSteam(APlayerController* Player);
 	void CreateParty();
 	void JoinParty(const FString& Code);
 	void LeaveParty();
@@ -50,14 +49,13 @@ public:
 	const TArray<FNGPartyMember>& GetPartyMembers() const { return PartyMembers; }
 	FSimpleMulticastDelegate OnPartyChanged;
 private:
-	enum class EOnlineAction : uint8 { None, Login, Create, Search, Join, Leave, ShareProfile, Publish };
+	enum class EOnlineAction : uint8 { None, Create, Search, Join, Leave, Publish };
 	EOnlineAction OnlineAction = EOnlineAction::None;
 	int32 OnlineUser = INDEX_NONE;
 	TWeakObjectPtr<class ULocalPlayer> OnlinePlayer;
 	TSharedPtr<FOnlineSessionSearch> PartySearch;
-	FDelegateHandle LoginHandle, CreateHandle, FindHandle, JoinHandle, LeaveHandle, UpdateHandle;
+	FDelegateHandle CreateHandle, FindHandle, JoinHandle, LeaveHandle, UpdateHandle;
 	FString PartyCode;
-	FString OnlineNickname;
 	TArray<FNGPartyMember> PartyMembers;
 	double NextPartyRefresh = 0.0;
 	double PartyMatchStarted = 0.0;
@@ -66,17 +64,14 @@ private:
 	bool bPartyMatchReady = false;
 	bool bStartingPartyMatch = false;
 	bool bConnectingToParty = false;
-	bool bSteamSignIn = false;
 	bool BindOnline();
 	void UnbindOnline();
 	void RefreshParty();
 	void TickParty();
-	void SharePartyProfile(const FString& Message);
 	void FinishOnlineAction(const FString& Message);
-	void LoginComplete(int32 LocalUser, bool bSuccess, const FUniqueNetId& Id, const FString& Error);
 	bool bConnecting=false;
 	double ConnectStarted=0;
-	FText Status=FText::FromString(TEXT("Войдите через Steam или Epic Games, чтобы создать группу."));
+	FText Status=FText::FromString(TEXT("Подключите Steam, чтобы создать группу."));
 	FDelegateHandle NetworkHandle,TravelHandle;
 	void SetStatus(const FString& Text);
 	void NetworkFailed(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Type,const FString& Error);
