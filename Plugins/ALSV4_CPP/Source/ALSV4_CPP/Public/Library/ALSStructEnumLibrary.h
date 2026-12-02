@@ -9,7 +9,7 @@
 #include "ALSStructEnumLibrary.generated.h"
 
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (ScriptName = "ALSMovementStateStruct"))
 struct FALSMovementState
 {
 	GENERATED_BODY()
@@ -59,7 +59,7 @@ public:
 	}
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (ScriptName = "ALSStanceStruct"))
 struct FALSStance
 {
 	GENERATED_BODY()
@@ -94,7 +94,7 @@ public:
 	}
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (ScriptName = "ALSRotationModeStruct"))
 struct FALSRotationMode
 {
 	GENERATED_BODY()
@@ -134,7 +134,7 @@ public:
 	}
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (ScriptName = "ALSMovementDirectionStruct"))
 struct FALSMovementDirection
 {
 	GENERATED_BODY()
@@ -182,7 +182,7 @@ public:
 	}
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (ScriptName = "ALSMovementActionStruct"))
 struct FALSMovementAction
 {
 	GENERATED_BODY()
@@ -232,7 +232,7 @@ public:
 	}
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (ScriptName = "ALSGaitStruct"))
 struct FALSGait
 {
 	GENERATED_BODY()
@@ -272,7 +272,7 @@ public:
 	}
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (ScriptName = "ALSOverlayStateStruct"))
 struct FALSOverlayState
 {
 	GENERATED_BODY()
@@ -362,7 +362,7 @@ public:
 	}
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (ScriptName = "ALSGroundedEntryStateStruct"))
 struct FALSGroundedEntryState
 {
 	GENERATED_BODY()

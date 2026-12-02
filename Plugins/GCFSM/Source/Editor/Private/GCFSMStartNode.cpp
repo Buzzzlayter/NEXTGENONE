@@ -112,18 +112,16 @@ void UGCFSMStartNode::ExpandNode(FKismetCompilerContext& compilerContext, UEdGra
 		}
 	}
 
-	switchNode->bHasDefaultPin = false; // TODO: should we add a default pin to handle errors?
+	switchNode->bHasDefaultPin = true;
 	switchNode->AllocateDefaultPins();
 	replicationWaitNode->GetThenPin()->MakeLinkTo(switchNode->GetExecPin());
 	replicationWaitNode->FindPinChecked(TEXT("stateOrStop"))->MakeLinkTo(switchNode->GetSelectionPin());
 
-	auto switchPinPtr = switchNode->Pins.GetData() + 3; // a switch node has 3 pins before the output exec pins
-
 	// connect states
 	for (auto stateNode : stateNodes)
 	{
-		check(stateNode->NodeGuid.ToString() == (*switchPinPtr)->GetName());
-		(*switchPinPtr++)->MakeLinkTo(stateNode->GetExpandedExecPin());
+		UEdGraphPin* stateSwitchPin = switchNode->FindPinChecked(stateNode->NodeGuid.ToString());
+		stateSwitchPin->MakeLinkTo(stateNode->GetExpandedExecPin());
 		stateNode->GetReplicatedExitPin()->MakeLinkTo(replicationWaitNode->GetExecPin());
 	}
 }

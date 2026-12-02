@@ -47,8 +47,10 @@ void UUIMarkerModel::UpdateFromTransform(const FTransform& Transform)
 
 void UUIMarkerModel::SetPosition(const FVector& Position)
 {
-	if (Position.ContainsNaN() || WorldPosition == Position) return;
-	WorldPosition = FVector_NetQuantize10(Position);
+	if (Position.ContainsNaN()) return;
+	const FVector_NetQuantize10 QuantizedPosition(Position);
+	if (WorldPosition == QuantizedPosition) return;
+	WorldPosition = QuantizedPosition;
 	OnRep_WorldPosition();
 }
 
