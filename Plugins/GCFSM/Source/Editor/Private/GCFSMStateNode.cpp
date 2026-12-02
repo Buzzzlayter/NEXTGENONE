@@ -620,42 +620,39 @@ void UGCFSMStateNode::ExpandNode(FKismetCompilerContext& compilerContext, UEdGra
 			// add a final pin to handle network replication
 			switchNode->PinNames.Add(UGCFSMBasicState::GetReplicatedExitName());
 
-			switchNode->bHasDefaultPin = false;
+			switchNode->bHasDefaultPin = true;
 			switchNode->AllocateDefaultPins();
 			enterStateNode->GetThenPin()->MakeLinkTo(switchNode->GetExecPin());
 			enterStateNode->FindPinChecked(TEXT("eventName"))->MakeLinkTo(switchNode->GetSelectionPin());
 
-			// a switch node has 3 pins before the output exec pins
-			auto switchPinPtr = switchNode->Pins.GetData() + 3;
-
 			// connect the special pin for the tick pin, if present
 			if (tickPin)
 			{
-				check(IsTickPin(*switchPinPtr));
-				compilerContext.MovePinLinksToIntermediate(*tickPin, **switchPinPtr);
-				++switchPinPtr;
+				UEdGraphPin* tickSwitchPin = switchNode->FindPinChecked(UGCFSMBasicState::GetTickEventName());
+				check(IsTickPin(tickSwitchPin));
+				compilerContext.MovePinLinksToIntermediate(*tickPin, *tickSwitchPin);
 			}
 
 			// connect the transitions pins
-			auto transitionPinPtr = validTransitionPins.GetData();
-			for (int i = 0; i < validTransitionPins.Num(); ++i, ++transitionPinPtr, ++switchPinPtr)
+			for (auto pin : validTransitionPins)
 			{
-				check((*transitionPinPtr)->GetName() == (*switchPinPtr)->GetName());
-				compilerContext.MovePinLinksToIntermediate(**transitionPinPtr, **switchPinPtr);
+				UEdGraphPin* transitionSwitchPin = switchNode->FindPinChecked(GetPinFName(pin));
+				compilerContext.MovePinLinksToIntermediate(*pin, *transitionSwitchPin);
 			}
 
 			// connect the special pin for the timed event, if present
 			if (timeOutEventPin)
 			{
-				check(IsTimeOutEventPin(*switchPinPtr));
-				compilerContext.MovePinLinksToIntermediate(*timeOutEventPin, **switchPinPtr);
-				++switchPinPtr;
+				UEdGraphPin* timeOutSwitchPin = switchNode->FindPinChecked(UGCFSMBasicState::GetTimeOutEventName());
+				check(IsTimeOutEventPin(timeOutSwitchPin));
+				compilerContext.MovePinLinksToIntermediate(*timeOutEventPin, *timeOutSwitchPin);
 			}
 
-			// finally, connect the network replication pin,
-			check(IsReplicatedExitPin(*switchPinPtr));
-			compilerContext.MovePinLinksToIntermediate(*Pins[ReplicatedExitPinIndex], **switchPinPtr);
-			replicatedExitPin = *switchPinPtr;
+			// finally, connect the network replication pin
+			UEdGraphPin* replicatedSwitchPin = switchNode->FindPinChecked(UGCFSMBasicState::GetReplicatedExitName());
+			check(IsReplicatedExitPin(replicatedSwitchPin));
+			compilerContext.MovePinLinksToIntermediate(*Pins[ReplicatedExitPinIndex], *replicatedSwitchPin);
+			replicatedExitPin = replicatedSwitchPin;
 		}
 	}
 	BreakAllNodeLinks();
