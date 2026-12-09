@@ -11,7 +11,7 @@ public class NEXTGENONE : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "AIModule", "GCFSM", "UMG", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTags", "GameplayTasks", "NetCore", "ALSV4_CPP", "GameplayFoundation", "UIModule", "GameSettings", "OnlineServices" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "SlateCore", "PhysicsCore", "Niagara", "NavigationSystem", "GeometryCollectionEngine", "FieldSystemEngine", "CommonLoadingScreen" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "SlateCore", "PhysicsCore", "Niagara", "PCG", "ProceduralMeshComponent", "NavigationSystem", "GeometryCollectionEngine", "FieldSystemEngine", "CommonLoadingScreen" });
 
 		
 	}
