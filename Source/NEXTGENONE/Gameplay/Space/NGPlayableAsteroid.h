@@ -7,11 +7,11 @@
 class UProceduralMeshComponent;
 class UMaterialInterface;
 class UInstancedStaticMeshComponent;
-class UStaticMesh;
+class UNGPlayableAsteroidGeology;
 class UNGRadialGravityComponent;
 struct FNGPlayableAsteroidMesh;
 
-UCLASS(Config=Game, meta=(PrioritizeCategories="Asteroid"))
+UCLASS(meta=(PrioritizeCategories="Asteroid"))
 class NEXTGENONE_API ANGPlayableAsteroid : public AActor
 {
 	GENERATED_BODY()
@@ -37,14 +37,8 @@ private:
 	void BuildMesh(bool bForce = false);
 	void BuildOutcrops(const FNGPlayableAsteroidMesh& Surface);
 
-	UPROPERTY(Config)
-	TArray<TSoftObjectPtr<UStaticMesh>> CliffMeshes;
-
-	UPROPERTY(Config)
-	TArray<TSoftObjectPtr<UStaticMesh>> RockMeshes;
-
-	UPROPERTY(Config)
-	TArray<TSoftObjectPtr<UStaticMesh>> MineralMeshes;
+	UPROPERTY(EditAnywhere, Category="Asteroid", meta=(DisplayPriority="14"))
+	TObjectPtr<UNGPlayableAsteroidGeology> Geology;
 
 	UPROPERTY(Transient, DuplicateTransient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Outcrops;
@@ -103,5 +97,6 @@ private:
 	double LastRoadWidth = -1.0;
 	double LastBuildingPadRadius = -1.0;
 	int32 LastClusterCount = -1;
+	TWeakObjectPtr<UNGPlayableAsteroidGeology> LastGeology;
 	FVector LastScale = FVector::ZeroVector;
 };

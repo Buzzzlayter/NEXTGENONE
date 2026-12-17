@@ -2,6 +2,7 @@
 
 #include "Engine/CollisionProfile.h"
 #include "Gameplay/Gravity/NGGravitySourceComponent.h"
+#include "Gameplay/Space/NGPlayableAsteroidGeology.h"
 #include "Gameplay/Space/NGPlayableAsteroidMesh.h"
 #include "Gameplay/Space/NGPlayableAsteroidScatter.h"
 #include "Gameplay/Space/NGTerrainMeshComponent.h"
@@ -87,7 +88,7 @@ void ANGPlayableAsteroid::BuildMesh(bool bForce)
 	if (!bForce && Mesh->GetNumSections() > 0 && LastSeed == Seed && LastRadii == Radii && LastResolution == Resolution
 		&& LastRelief == Relief && LastCraterCount == CraterCount && LastTerrainBlend == TerrainBlend
 		&& LastRoadWidth == RoadWidth && LastBuildingPadRadius == BuildingPadRadius
-		&& LastClusterCount == ClusterCount && LastScale == GetActorScale3D())
+		&& LastClusterCount == ClusterCount && LastGeology.Get() == Geology && LastScale == GetActorScale3D())
 	{
 		return;
 	}
@@ -105,6 +106,7 @@ void ANGPlayableAsteroid::BuildMesh(bool bForce)
 	LastRoadWidth = RoadWidth;
 	LastBuildingPadRadius = BuildingPadRadius;
 	LastClusterCount = ClusterCount;
+	LastGeology = Geology;
 	LastScale = GetActorScale3D();
 	BuildOutcrops(GeneratedMesh);
 }
@@ -116,12 +118,11 @@ void ANGPlayableAsteroid::BuildOutcrops(const FNGPlayableAsteroidMesh& Surface)
 		if (IsValid(Component)) Component->DestroyComponent();
 	}
 	Outcrops.Reset();
-	if (ClusterCount <= 0) return;
+	if (ClusterCount <= 0 || !Geology) return;
 
-	TArray<UStaticMesh*> Cliffs, Rocks, Minerals;
-	for (const auto& Asset : CliffMeshes) Cliffs.Add(Asset.LoadSynchronous());
-	for (const auto& Asset : RockMeshes) Rocks.Add(Asset.LoadSynchronous());
-	for (const auto& Asset : MineralMeshes) Minerals.Add(Asset.LoadSynchronous());
+	const auto& Cliffs = ObjectPtrDecay(Geology->CliffMeshes);
+	const auto& Rocks = ObjectPtrDecay(Geology->RockMeshes);
+	const auto& Minerals = ObjectPtrDecay(Geology->MineralMeshes);
 	TArray<UStaticMesh*> Assets = Cliffs;
 	Assets.Append(Rocks);
 	Assets.Append(Minerals);
