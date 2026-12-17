@@ -3,6 +3,31 @@
 #include "NGGameUserSettings.h"
 #include "Input/NGGameplayInputComponent.h"
 #include "Components/ALSDebugComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Camera/PlayerCameraManager.h"
+
+void ANextgenonePlayerController::UpdateRotation(float DeltaTime)
+{
+	ACharacter* ControlledCharacter = GetCharacter();
+	const FVector Up = ControlledCharacter ? -ControlledCharacter->GetCharacterMovement()->GetGravityDirection() : FVector::UpVector;
+	if (!ControlledCharacter || Up.Equals(FVector::UpVector, UE_KINDA_SMALL_NUMBER) || !PlayerCameraManager)
+	{
+		PreviousViewUp = FVector::UpVector;
+		Super::UpdateRotation(DeltaTime);
+		return;
+	}
+
+	const FQuat Transport = FQuat::FindBetweenNormals(PreviousViewUp, Up);
+	PreviousViewUp = Up;
+	const FQuat Frame = FQuat::FindBetweenNormals(FVector::UpVector, Up);
+	FRotator LocalView = (Frame.Inverse() * Transport * GetControlRotation().Quaternion()).Rotator();
+	LocalView.Roll = 0.0;
+	FRotator Delta = RotationInput;
+	PlayerCameraManager->ProcessViewRotation(DeltaTime, LocalView, Delta);
+	const FRotator View = (Frame * LocalView.Quaternion()).Rotator();
+	SetControlRotation(View);
+	ControlledCharacter->FaceRotation(View, DeltaTime);
+}
 
 void ANextgenonePlayerController::BeginPlay()
 {
@@ -23,6 +48,7 @@ void ANextgenonePlayerController::SetupInputComponent()
 }
 void ANextgenonePlayerController::RefreshPawnPresentation()
 {
+	PreviousViewUp = FVector::UpVector;
 	if (APawn* PriorGameplayPawn = PreviousInputPawn.Get(); PriorGameplayPawn && PriorGameplayPawn != GetPawn())
 		if (auto* Input = PriorGameplayPawn->FindComponentByClass<UNGGameplayInputComponent>()) Input->ShutdownInput();
 	PreviousInputPawn = GetPawn();

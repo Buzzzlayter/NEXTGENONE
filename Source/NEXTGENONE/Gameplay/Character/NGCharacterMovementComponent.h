@@ -54,6 +54,7 @@ public:
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
 	virtual FVector NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const override;
+	virtual float GetGravityZ() const override;
 	virtual FVector GetAirControl(float DeltaTime, float TickAirControl, const FVector& FallAcceleration) override;
 	virtual float GetMaxSpeed() const override;
 	virtual float GetMaxAcceleration() const override;
@@ -61,11 +62,14 @@ public:
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
 
 protected:
+	virtual void BeginPlay() override;
+	virtual void SimulateMovement(float DeltaSeconds) override;
 	virtual bool IsValidLandingSpot(const FVector& CapsuleLocation, const FHitResult& Hit) const override;
 	virtual void ProcessLanded(const FHitResult& Hit, float RemainingTime, int32 Iterations) override;
 
 private:
 	bool ShouldStayAirborneUnderThrust() const;
+	void UpdateLocalGravity();
 	FNGJetpackMoveDataContainer MoveDataContainer;
 	FNGJetpackMovementSettings MoveSettings;
 	FNGJetpackMovementSettings ContextSettings;
@@ -79,6 +83,8 @@ private:
 	TWeakObjectPtr<UObject> FlightControlSource;
 	float FlightAirControlOverride = 0.f;
 	float FlightThrustScale = 1.f;
+	float LocalGravityScale = 1.f;
+	bool bGravitySubsystemControlled = false;
 	UAbilitySystemComponent* GetJetpackASC() const;
 	float GetJetpackThrustAcceleration() const;
 };

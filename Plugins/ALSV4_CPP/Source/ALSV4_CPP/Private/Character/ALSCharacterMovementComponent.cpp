@@ -184,7 +184,7 @@ float UALSCharacterMovementComponent::GetMappedSpeed() const
 	// with 0 = stopped, 1 = the Walk Speed, 2 = the Run Speed, and 3 = the Sprint Speed.
 	// This allows us to vary the movement speeds but still use the mapped range in calculations for consistent results
 
-	const float Speed = Velocity.Size2D();
+	const float Speed = ProjectToGravityFloor(Velocity).Size();
 	const float LocWalkSpeed = CurrentMovementSettings.WalkSpeed;
 	const float LocRunSpeed = CurrentMovementSettings.RunSpeed;
 	const float LocSprintSpeed = CurrentMovementSettings.SprintSpeed;
