@@ -9,6 +9,7 @@
 
 class ANGCelestialBody;
 class UDirectionalLightComponent;
+class UPointLightComponent;
 class UPCGComponent;
 class UPostProcessComponent;
 class USceneComponent;
@@ -65,7 +66,7 @@ private:
 	void ClearGeneratedSystem();
 	void BuildProceduralPlanets(const UNGSolarSystemDefinition& Definition, TArray<FNGSolarPlanet>& OutPlanets) const;
 	UStaticMeshComponent* AddVisual(UStaticMesh* Mesh, UMaterialInterface* Material, USceneComponent* Parent, const FVector& Position, float Scale, const FRotator& Rotation = FRotator::ZeroRotator, bool bCastShadow = true);
-	ANGCelestialBody* SpawnBody(const FNGSolarBody& Body, const FVector& Position, FName BodyId, int32 BodySeed, const FNGPlanetTerrain* Terrain = nullptr);
+	ANGCelestialBody* SpawnBody(const FNGSolarBody& Body, const FVector& Position, FName BodyId, int32 BodySeed, const FNGPlanetTerrain* Terrain = nullptr, bool bIsSun = false);
 	void GenerateAsteroids(const FNGAsteroidBelt& Belt, int32 SystemSeed, const TArray<FVector4>& AvoidSpheres);
 	void GenerateDust(const UNGSolarSystemDefinition& Definition);
 	void GeneratePlanetAsteroids(const UNGSolarSystemDefinition& Definition, ANGCelestialBody& Planet, const FVector& PlanetPosition, int32 PlanetIndex, bool bCanRender);
@@ -86,6 +87,8 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="SolarSystem") TObjectPtr<USceneComponent> SystemRoot;
 	UPROPERTY(VisibleAnywhere, Category="SolarSystem") TObjectPtr<UDirectionalLightComponent> SunLight;
+	UPROPERTY(VisibleAnywhere, Category="SolarSystem") TObjectPtr<UPointLightComponent> OrbitalLight;
+	UPROPERTY(VisibleAnywhere, Category="SolarSystem") TObjectPtr<UDirectionalLightComponent> OrbitalFillLight;
 	UPROPERTY(VisibleAnywhere, Category="SolarSystem") TObjectPtr<USkyLightComponent> SkyFillLight;
 	UPROPERTY(VisibleAnywhere, Category="SolarSystem") TObjectPtr<UPostProcessComponent> SpacePostProcess;
 	UPROPERTY(VisibleAnywhere, Category="SolarSystem") TObjectPtr<UPCGComponent> AsteroidPCG;

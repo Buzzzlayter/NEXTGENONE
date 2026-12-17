@@ -1,11 +1,13 @@
 #include "Gameplay/Space/NGCelestialBody.h"
+#include "Gameplay/Gravity/NGGravitySourceComponent.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RandomStream.h"
-#include "ProceduralMeshComponent.h"
+#include "Gameplay/Space/NGTerrainMeshComponent.h"
 
 namespace
 {
@@ -51,12 +53,15 @@ ANGCelestialBody::ANGCelestialBody()
 	SetRootComponent(BodyRoot);
 }
 
-void ANGCelestialBody::Configure(const FNGSolarBody& Appearance, const FNGPlanetTerrain* Terrain, FName BodyId, int32 BodySeed)
+void ANGCelestialBody::Configure(const FNGSolarBody& Appearance, const FNGPlanetTerrain* Terrain, FName BodyId, int32 BodySeed, const FVector& InSunPositionWS, bool bInUseOrbitalLighting, bool bInIsSun)
 {
 	check(!HasActorBegunPlay());
 	AppearanceDefinition = Appearance;
 	PlanetId = BodyId;
 	Seed = BodySeed;
+	SunPositionWS = InSunPositionWS;
+	bUseOrbitalLighting = bInUseOrbitalLighting;
+	bIsSun = bInIsSun;
 	bGenerateTerrain = Terrain != nullptr;
 	if (Terrain)
 	{
@@ -110,6 +115,12 @@ void ANGCelestialBody::BuildBodyVisuals()
 			if (UStaticMeshComponent* Atmosphere = AddVisual(Body.Mesh, Body.AtmosphereMaterial, VisualScale * Body.AtmosphereScaleMultiplier))
 			{
 				Atmosphere->SetCastShadow(false);
+				if (UMaterialInstanceDynamic* Material = Atmosphere->CreateDynamicMaterialInstance(0))
+				{
+					const FVector3f SunPosition(SunPositionWS);
+					Material->SetVectorParameterValue(TEXT("SunPositionWS"), FLinearColor(SunPosition.X, SunPosition.Y, SunPosition.Z, 1.f));
+					Material->SetScalarParameterValue(TEXT("SurfaceRadiusCm"), static_cast<float>(ReferenceRadius * VisualScale));
+				}
 			}
 		}
 		if (Body.RingMesh)
@@ -147,6 +158,14 @@ UStaticMeshComponent* ANGCelestialBody::AddVisual(UStaticMesh* Mesh, UMaterialIn
 	Visual->SetupAttachment(BodyRoot);
 	Visual->SetRelativeRotation(Rotation);
 	Visual->SetRelativeScale3D(FVector(Scale));
+	if (bUseOrbitalLighting)
+	{
+		Visual->SetLightingChannels(false, true, false);
+	}
+	if (bIsSun)
+	{
+		Visual->SetCastShadow(false);
+	}
 	Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Visual->SetCanEverAffectNavigation(false);
 	Visual->SetStaticMesh(Mesh);
@@ -247,13 +266,33 @@ void ANGCelestialBody::GenerateSurface()
 		}
 	}
 
-	TerrainMesh = NewObject<UProceduralMeshComponent>(this, TEXT("PlanetTerrain"));
+	TerrainMesh = NewObject<UNGTerrainMeshComponent>(this, TEXT("PlanetTerrain"));
 	TerrainMesh->SetupAttachment(BodyRoot);
 	TerrainMesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-	TerrainMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	TerrainMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	TerrainMesh->SetCanEverAffectNavigation(false);
+	if (bUseOrbitalLighting)
+	{
+		TerrainMesh->SetLightingChannels(false, true, false);
+	}
+	if (bIsSun)
+	{
+		TerrainMesh->SetCastShadow(false);
+	}
 	TerrainMesh->bUseComplexAsSimpleCollision = true;
 	TerrainMesh->SetMaterial(0, Body.Material);
 	TerrainMesh->RegisterComponent();
 	TerrainMesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, {}, Tangents, true);
+}
+
+void ANGPlayablePlanet::GenerateSurface()
+{
+	Super::GenerateSurface();
+	const double Radius = GetSurfaceRadius();
+	const FNGPlanetTerrain& Terrain = GetTerrainDefinition();
+	UNGRadialGravityComponent* Gravity = NewObject<UNGRadialGravityComponent>(this, TEXT("PlanetGravity"));
+	Gravity->SetupAttachment(GetRootComponent());
+	Gravity->bZeroGravityOutside = true;
+	Gravity->Configure(FVector(Radius), Terrain.Relief, Terrain.SurfaceGravityScale, Terrain.GravityFalloffDistance);
+	Gravity->RegisterComponent();
 }
