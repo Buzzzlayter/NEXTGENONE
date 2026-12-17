@@ -484,7 +484,8 @@ void UALSCharacterAnimInstance::SetFootOffsets(float DeltaSeconds, FName EnableF
 	// If the surface is walkable, save the Impact Location and Normal.
 	USkeletalMeshComponent* OwnerComp = GetOwningComponent();
 	FVector IKFootFloorLoc = OwnerComp->GetSocketLocation(IKFootBone);
-	IKFootFloorLoc.Z = OwnerComp->GetSocketLocation(RootBone).Z;
+	const FVector FootUp = -Character->GetCharacterMovement()->GetGravityDirection();
+	IKFootFloorLoc += FootUp * FVector::DotProduct(OwnerComp->GetSocketLocation(RootBone) - IKFootFloorLoc, FootUp);
 
 	UWorld* World = GetWorld();
 	check(World);
@@ -492,8 +493,8 @@ void UALSCharacterAnimInstance::SetFootOffsets(float DeltaSeconds, FName EnableF
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(Character);
 
-	const FVector TraceStart = IKFootFloorLoc + FVector(0.0, 0.0, Config.IK_TraceDistanceAboveFoot);
-	const FVector TraceEnd = IKFootFloorLoc - FVector(0.0, 0.0, Config.IK_TraceDistanceBelowFoot);
+	const FVector TraceStart = IKFootFloorLoc + FootUp * Config.IK_TraceDistanceAboveFoot;
+	const FVector TraceEnd = IKFootFloorLoc - FootUp * Config.IK_TraceDistanceBelowFoot;
 
 	FHitResult HitResult;
 	const bool bHit = World->LineTraceSingleByChannel(HitResult,
@@ -524,8 +525,9 @@ void UALSCharacterAnimInstance::SetFootOffsets(float DeltaSeconds, FName EnableF
 		// Step 1.1: Find the difference in location from the Impact point and the expected (flat) floor location.
 		// These values are offset by the normal multiplied by the
 		// foot height to get better behavior on angled surfaces.
-		CurLocationTarget = (ImpactPoint + ImpactNormal * Config.FootHeight) -
-			(IKFootFloorLoc + FVector(0, 0, Config.FootHeight));
+		const FQuat ToLocalUp = FQuat::FindBetweenNormals(FootUp, FVector::UpVector);
+		CurLocationTarget = ToLocalUp.RotateVector(ImpactPoint - IKFootFloorLoc + (ImpactNormal - FootUp) * Config.FootHeight);
+		ImpactNormal = ToLocalUp.RotateVector(ImpactNormal);
 
 		// Step 1.2: Calculate the Rotation offset by getting the Atan2 of the Impact Normal.
 		TargetRotOffset.Pitch = -FMath::RadiansToDegrees(FMath::Atan2(ImpactNormal.X, ImpactNormal.Z));
@@ -676,7 +678,7 @@ void UALSCharacterAnimInstance::UpdateInAirValues(float DeltaSeconds, const FVec
 {
 	// Update the fall speed. Setting this value only while in the air allows you to use it within the AnimGraph for the landing strength.
 	// If not, the Z velocity would return to 0 on landing.
-	InAir.FallSpeed = CharacterInformation.Velocity.Z;
+	InAir.FallSpeed = FVector::DotProduct(CharacterInformation.Velocity, Character->GetActorUpVector());
 
 	// Set the Land Prediction weight.
 	InAir.LandPrediction = bPoweredFlight ? 0.f : CalculateLandPrediction();
@@ -822,9 +824,9 @@ float UALSCharacterAnimInstance::CalculateLandPrediction() const
 
 	const UCapsuleComponent* CapsuleComp = Character->GetCapsuleComponent();
 	const FVector& CapsuleWorldLoc = CapsuleComp->GetComponentLocation();
-	const float VelocityZ = CharacterInformation.Velocity.Z;
+	const float VelocityZ = InAir.FallSpeed;
 	FVector VelocityClamped = CharacterInformation.Velocity;
-	VelocityClamped.Z = FMath::Clamp(VelocityZ, -4000.0f, -200.0f);
+	VelocityClamped += Character->GetActorUpVector() * (FMath::Clamp(VelocityZ, -4000.0f, -200.0f) - VelocityZ);
 	VelocityClamped.Normalize();
 
 	const FVector TraceLength = VelocityClamped * FMath::GetMappedRangeValueClamped<float, float>(
@@ -839,7 +841,7 @@ float UALSCharacterAnimInstance::CalculateLandPrediction() const
 	FHitResult HitResult;
 	const FCollisionShape CapsuleCollisionShape = FCollisionShape::MakeCapsule(CapsuleComp->GetUnscaledCapsuleRadius(),
 	                                                                           CapsuleComp->GetUnscaledCapsuleHalfHeight());
-	const bool bHit = World->SweepSingleByChannel(HitResult, CapsuleWorldLoc, CapsuleWorldLoc + TraceLength, FQuat::Identity,
+	const bool bHit = World->SweepSingleByChannel(HitResult, CapsuleWorldLoc, CapsuleWorldLoc + TraceLength, CapsuleComp->GetComponentQuat(),
 	                                              ECC_Visibility, CapsuleCollisionShape, Params);
 
 	if (ALSDebugComponent && ALSDebugComponent->GetShowTraces())

@@ -3,16 +3,19 @@
 #include "Gameplay/Space/NGAsteroidBeltLayout.h"
 #include "Gameplay/Space/NGCelestialBody.h"
 #include "Gameplay/Space/NGPCGAsteroidPointsSettings.h"
+#include "Gameplay/Space/NGPlayableAsteroid.h"
 #include "Gameplay/Space/NGSolarSystemDefinition.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MaterialBillboardComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Elements/PCGStaticMeshSpawner.h"
+#include "EngineUtils.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -50,18 +53,35 @@ namespace
 		return OrbitPosition(Body.OrbitRadius, Body.Eccentricity, Body.PeriapsisAngle, Body.Inclination, Body.OrbitAngle);
 	}
 
-	double MaxAsteroidMeshRadius(const FNGAsteroidBelt& Belt)
+	void ConfigureSky(UStaticMeshComponent& Sky, int32 SystemSeed, const FVector& SunDirection)
 	{
-		double Radius = 0.0;
-		for (const FNGAsteroidMesh& Variant : Belt.Meshes)
+		UMaterialInterface* Material = Sky.GetMaterial(0);
+		float Intensity = 0.f;
+		if (!Material || !Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Hole Intensity")), Intensity) || Intensity <= 0.f)
 		{
-			if (Variant.Mesh && Variant.Weight > 0)
-			{
-				const FBoxSphereBounds Bounds = Variant.Mesh->GetBounds();
-				Radius = FMath::Max(Radius, Bounds.SphereRadius + Bounds.Origin.Size());
-			}
+			return;
 		}
-		return Radius;
+		UMaterialInstanceDynamic* Instance = Sky.CreateDynamicMaterialInstance(0);
+		if (!Instance)
+		{
+			return;
+		}
+
+		FRandomStream Random(SystemSeed ^ 0x534B59);
+		const float Side = Random.FRand() < 0.5f ? -1.f : 1.f;
+		const double Azimuth = SunDirection.Rotation().Yaw + 180.0 + Random.FRandRange(-15.f, 15.f);
+		const double Elevation = Random.FRandRange(15.f, 29.f);
+		const FVector Direction = FRotator(Elevation, Azimuth, 0.0).Vector();
+		Instance->SetVectorParameterValue(TEXT("Hole Direction"), FLinearColor(Direction.X, Direction.Y, Direction.Z));
+		Instance->SetScalarParameterValue(TEXT("Horizon Sine"), Random.FRandRange(0.19f, 0.28f));
+		Instance->SetScalarParameterValue(TEXT("Disk Tilt"), Side * Random.FRandRange(0.22f, 0.48f));
+		Instance->SetScalarParameterValue(TEXT("Disk Inclination"), Random.FRandRange(0.14f, 0.29f));
+		Instance->SetScalarParameterValue(TEXT("Disk Phase"), Random.FRand());
+		Instance->SetScalarParameterValue(TEXT("Galaxy Longitude"), Random.FRandRange(0.f, 360.f));
+		Instance->SetScalarParameterValue(TEXT("Galaxy Tilt"), -Side * Random.FRandRange(17.f, 42.f));
+		Instance->SetScalarParameterValue(TEXT("Accent Longitude"), Azimuth + Side * 13.0);
+		Instance->SetScalarParameterValue(TEXT("Accent Latitude"), Elevation);
+		Instance->SetScalarParameterValue(TEXT("Accent Intensity"), Random.FRandRange(0.075f, 0.14f));
 	}
 
 	struct FOrbitBand
@@ -199,6 +219,24 @@ ANGSolarSystemGenerator::ANGSolarSystemGenerator()
 	SunLight->SetIntensity(0.f);
 	SunLight->SetAtmosphereSunLight(false);
 	SunLight->SetForwardShadingPriority(1);
+
+	OrbitalLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("OrbitalLight"));
+	OrbitalLight->SetupAttachment(SystemRoot);
+	OrbitalLight->SetMobility(EComponentMobility::Movable);
+	OrbitalLight->SetIntensity(0.f);
+	OrbitalLight->SetLightingChannels(false, true, false);
+	OrbitalLight->SetCastShadows(false);
+	OrbitalLight->SetUseInverseSquaredFalloff(false);
+	OrbitalLight->SetLightFalloffExponent(2.f);
+
+	OrbitalFillLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("OrbitalFillLight"));
+	OrbitalFillLight->SetupAttachment(SystemRoot);
+	OrbitalFillLight->SetMobility(EComponentMobility::Movable);
+	OrbitalFillLight->SetIntensity(0.f);
+	OrbitalFillLight->SetLightColor(FLinearColor(0.72f, 0.81f, 1.f));
+	OrbitalFillLight->SetLightingChannels(false, true, false);
+	OrbitalFillLight->SetCastShadows(false);
+	OrbitalFillLight->SetAtmosphereSunLight(false);
 
 	SkyFillLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyFillLight"));
 	SkyFillLight->SetupAttachment(SystemRoot);
@@ -365,6 +403,10 @@ void ANGSolarSystemGenerator::RebuildSystem()
 
 	if (!SystemDefinition || !GetWorld())
 	{
+		OrbitalLight->SetIntensity(0.f);
+		OrbitalFillLight->SetIntensity(0.f);
+		SunLight->SetIntensity(0.f);
+		SkyFillLight->SetIntensity(0.f);
 		if (!SystemDefinition)
 		{
 			UE_LOG(LogNGSolarSystem, Warning, TEXT("%s has no Solar System Definition."), *GetName());
@@ -374,16 +416,39 @@ void ANGSolarSystemGenerator::RebuildSystem()
 
 	const UNGSolarSystemDefinition& Definition = *SystemDefinition;
 	const FVector SunRelativePosition = OrbitPosition(Definition.Sun);
+	const bool bOrbitalLighting = Definition.UsesOrbitalLighting();
+	OrbitalLight->SetRelativeLocation(SunRelativePosition);
+	OrbitalLight->SetAttenuationRadius(Definition.OrbitalLightRadius * SystemRoot->GetComponentScale().GetAbsMax());
+	OrbitalLight->SetLightColor(Definition.SunLightColor);
+	OrbitalLight->SetIntensity(bOrbitalLighting ? Definition.SunLightIntensity : 0.f);
+	OrbitalFillLight->SetRelativeRotation(Definition.OrbitalFillRotation);
+	OrbitalFillLight->SetIntensity(bOrbitalLighting ? Definition.OrbitalFillIntensity : 0.f);
 
 	SunLight->SetLightColor(Definition.SunLightColor);
 	SunLight->SetIntensity(Definition.SunLightIntensity);
 	SunLight->SetLightSourceAngle(Definition.SunLightSourceAngle);
 	if (Definition.bAutoAimSunLight)
 	{
-		const FVector AimDirection = (Definition.SunLightTarget - SunRelativePosition).GetSafeNormal();
+		const FTransform& RootTransform = SystemRoot->GetComponentTransform();
+		const FVector PreferredTarget = RootTransform.TransformPosition(Definition.SunLightTarget);
+		FVector Target = PreferredTarget;
+		if (bOrbitalLighting)
+		{
+			double ClosestDistanceSq = TNumericLimits<double>::Max();
+			for (TActorIterator<ANGPlayableAsteroid> It(GetWorld()); It; ++It)
+			{
+				const double DistanceSq = FVector::DistSquared(It->GetActorLocation(), PreferredTarget);
+				if (DistanceSq < ClosestDistanceSq)
+				{
+					ClosestDistanceSq = DistanceSq;
+					Target = It->GetActorLocation();
+				}
+			}
+		}
+		const FVector AimDirection = (Target - RootTransform.TransformPosition(SunRelativePosition)).GetSafeNormal();
 		if (!AimDirection.IsNearlyZero())
 		{
-			SunLight->SetRelativeRotation(AimDirection.Rotation());
+			SunLight->SetWorldRotation(AimDirection.Rotation());
 		}
 		else
 		{
@@ -427,8 +492,9 @@ void ANGSolarSystemGenerator::RebuildSystem()
 		if (UStaticMeshComponent* Sky = AddVisual(Definition.SkyMesh, Definition.SkyMaterial, SystemRoot, FVector::ZeroVector, Definition.SkyMeshScale, FRotator::ZeroRotator, false))
 		{
 			Sky->SetBoundsScale(4.f);
+			ConfigureSky(*Sky, Definition.Seed, SystemRoot->GetComponentTransform().TransformVector(SunRelativePosition));
 		}
-		if (ANGCelestialBody* SunBody = SpawnBody(Definition.Sun, SunRelativePosition, TEXT("Sun"), Definition.Seed))
+		if (ANGCelestialBody* SunBody = SpawnBody(Definition.Sun, SunRelativePosition, TEXT("Sun"), Definition.Seed, nullptr, true))
 		{
 			const FVector WorldPos = SunBody->GetActorLocation();
 			const double SafeRadius = FMath::Max(static_cast<double>(Definition.Sun.MeshScale) * 60.0, SunBody->GetSurfaceRadius() * 1.25);
@@ -496,20 +562,24 @@ void ANGSolarSystemGenerator::RebuildSystem()
 			}
 		}
 
-		if (bCanRender)
+		if (PlanetActor && !Planet.Moons.IsEmpty())
 		{
+			FNGPlanetTerrain MoonTerrain;
+			MoonTerrain.SurfaceGravityScale = 0.35f;
+			MoonTerrain.LongitudeSegments = 96;
 			for (int32 MoonIndex = 0; MoonIndex < Planet.Moons.Num(); ++MoonIndex)
 			{
 				const FNGSolarBody& Moon = Planet.Moons[MoonIndex];
 				const FName MoonId(*FString::Printf(TEXT("%s_Moon_%d"), *BodyId.ToString(), MoonIndex + 1));
 				const FVector MoonPos = PlanetPosition + OrbitPosition(Moon);
-				if (ANGCelestialBody* MoonActor = SpawnBody(Moon, MoonPos, MoonId, BodySeed))
+				const int32 MoonSeed = static_cast<int32>(HashCombine(GetTypeHash(BodySeed), GetTypeHash(MoonIndex + 1)));
+				if (ANGCelestialBody* MoonActor = SpawnBody(Moon, MoonPos, MoonId, MoonSeed, &MoonTerrain))
 				{
 					const FVector WorldPos = MoonActor->GetActorLocation();
 					const double SafeRadius = FMath::Max(static_cast<double>(Moon.MeshScale) * 65.0, MoonActor->GetSurfaceRadius() * 1.25);
 					AvoidSpheres.Emplace(WorldPos.X, WorldPos.Y, WorldPos.Z, SafeRadius);
 
-					if (OrbitalSpeedScale > 0.f && PlanetActor && Moon.OrbitRadius > UE_SMALL_NUMBER)
+					if (OrbitalSpeedScale > 0.f && Moon.OrbitRadius > UE_SMALL_NUMBER)
 					{
 						const double MoonKepler = OrbitalSpeedScale * 4.0 * FMath::Pow(RefOrbitRadius / FMath::Max(1000.0, Moon.OrbitRadius), 1.5);
 						OrbitingBodies.Add({ MoonActor, PlanetActor, Moon.OrbitRadius, Moon.Eccentricity, Moon.PeriapsisAngle, Moon.Inclination, Moon.OrbitAngle, MoonKepler });
@@ -567,13 +637,13 @@ void ANGSolarSystemGenerator::BuildProceduralPlanets(const UNGSolarSystemDefinit
 	const double OuterLimit = SkyRadius > 0.0 ? SkyRadius * 0.92 : TNumericLimits<double>::Max();
 	const FNGAsteroidBelt& Belt = Definition.AsteroidBelt;
 	TArray<FOrbitBand> Reserved;
-	Reserved.Add({ 0.0, OrbitPosition(Definition.Sun).Size() + BodyRadius(Definition.Sun) });
+	const double SunDistance = OrbitPosition(Definition.Sun).Size();
+	const double SunRadius = BodyRadius(Definition.Sun);
+	Reserved.Add({ FMath::Max(0.0, SunDistance - SunRadius), SunDistance + SunRadius });
 	if (Belt.Count > 0 && Belt.Meshes.ContainsByPredicate([](const FNGAsteroidMesh& Variant) { return Variant.Mesh && Variant.Weight > 0; }))
 	{
-		const double MaxRockRadius = MaxAsteroidMeshRadius(Belt) * FMath::Max(Belt.MinMeshScale, Belt.MaxMeshScale)
-			* (1.0 + FMath::Clamp(Belt.NonUniformScaleVariance, 0.f, 0.5f));
-		const double Padding = MaxRockRadius * (Belt.SubClusterDebrisCount > 0 ? 4.1 : 1.0);
-		Reserved.Add({ FMath::Max(0.0, Belt.Radius - Belt.HalfWidth - Padding), Belt.Radius + Belt.HalfWidth + Padding });
+		const double OuterRadius = FMath::Sqrt(FMath::Square(Belt.Radius + Belt.HalfWidth) + FMath::Square(Belt.HalfThickness));
+		Reserved.Add({ FMath::Max(0.0, Belt.Radius - Belt.HalfWidth - Belt.MaxRockRadius()), OuterRadius + Belt.MaxRockRadius() });
 	}
 
 	FRandomStream LayoutRandom(static_cast<int32>(HashCombine(GetTypeHash(Definition.Seed), 0x0B17u)));
@@ -765,7 +835,7 @@ UStaticMeshComponent* ANGSolarSystemGenerator::AddVisual(UStaticMesh* Mesh, UMat
 	return Visual;
 }
 
-ANGCelestialBody* ANGSolarSystemGenerator::SpawnBody(const FNGSolarBody& Body, const FVector& Position, FName BodyId, int32 BodySeed, const FNGPlanetTerrain* Terrain)
+ANGCelestialBody* ANGSolarSystemGenerator::SpawnBody(const FNGSolarBody& Body, const FVector& Position, FName BodyId, int32 BodySeed, const FNGPlanetTerrain* Terrain, bool bIsSun)
 {
 	if (!Terrain && !Body.Mesh)
 	{
@@ -780,13 +850,14 @@ ANGCelestialBody* ANGSolarSystemGenerator::SpawnBody(const FNGSolarBody& Body, c
 	SpawnParams.bAllowDuringConstructionScript = true;
 	SpawnParams.bDeferConstruction = true;
 
-	ANGCelestialBody* CelestialBody = GetWorld()->SpawnActor<ANGCelestialBody>(ANGCelestialBody::StaticClass(), WorldTransform, SpawnParams);
+	UClass* BodyClass = bIsSun ? ANGCelestialBody::StaticClass() : ANGPlayablePlanet::StaticClass();
+	ANGCelestialBody* CelestialBody = GetWorld()->SpawnActor<ANGCelestialBody>(BodyClass, WorldTransform, SpawnParams);
 	if (!CelestialBody)
 	{
 		UE_LOG(LogNGSolarSystem, Warning, TEXT("Could not spawn celestial body %s."), *BodyId.ToString());
 		return nullptr;
 	}
-	CelestialBody->Configure(Body, Terrain, BodyId, BodySeed);
+	CelestialBody->Configure(Body, Terrain, BodyId, BodySeed, OrbitalLight->GetComponentLocation(), !bIsSun && SystemDefinition->UsesOrbitalLighting(), bIsSun);
 	CelestialBody->FinishSpawning(WorldTransform);
 	if (GetWorld()->IsGameWorld())
 	{
@@ -816,23 +887,35 @@ void ANGSolarSystemGenerator::GenerateAsteroids(const FNGAsteroidBelt& Belt, int
 
 	Points->BeltTransform = SystemRoot->GetComponentTransform();
 	Points->Belt = Belt;
-	Points->BaseMeshRadius = MaxAsteroidMeshRadius(Belt);
 	Points->LayoutSeed = SystemSeed;
 	Points->AvoidSpheres = AvoidSpheres;
+	for (TActorIterator<ANGPlayableAsteroid> It(GetWorld()); It; ++It)
+	{
+		Points->AvoidSpheres.Emplace(It->GetActorLocation(), It->GetExclusionRadius());
+	}
 
-	Spawner->SetMeshSelectorType(UPCGMeshSelectorWeighted::StaticClass());
-	auto* Selector = Cast<UPCGMeshSelectorWeighted>(Spawner->MeshSelectorParameters);
-	if (!Selector)
+	Spawner->SetMeshSelectorType(UNGPCGAsteroidSelector::StaticClass());
+	auto* AsteroidSelector = Cast<UNGPCGAsteroidSelector>(Spawner->MeshSelectorParameters);
+	if (!AsteroidSelector)
 	{
 		UE_LOG(LogNGSolarSystem, Error, TEXT("Failed to configure asteroid mesh selection for %s."), *GetName());
 		return;
 	}
 
+	auto* Selector = NewObject<UPCGMeshSelectorWeighted>(AsteroidSelector, NAME_None, RF_Transient);
+	AsteroidSelector->WeightedSelector = Selector;
 	for (const FNGAsteroidMesh& Variant : Belt.Meshes)
 	{
-		if (Variant.Mesh && Variant.Weight > 0)
+		if (Variant.Mesh && Variant.Weight > 0 && Variant.Mesh->GetBounds().SphereRadius > UE_SMALL_NUMBER)
 		{
 			FPCGMeshSelectorWeightedEntry& Entry = Selector->MeshEntries.Emplace_GetRef(TSoftObjectPtr<UStaticMesh>(Variant.Mesh.Get()), Variant.Weight);
+			if (SystemDefinition->UsesOrbitalLighting())
+			{
+				Entry.Descriptor.bCastShadow = false;
+				Entry.Descriptor.LightingChannels.bChannel0 = false;
+				Entry.Descriptor.LightingChannels.bChannel1 = true;
+			}
+			Entry.Descriptor.bUseDefaultCollision = false;
 			Entry.Descriptor.BodyInstance.SetCollisionProfileName(Variant.bCollision ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
 		}
 	}
@@ -932,7 +1015,7 @@ void ANGSolarSystemGenerator::GeneratePlanetAsteroids(const UNGSolarSystemDefini
 	struct FAsteroidBatch
 	{
 		const FNGAsteroidMesh* Variant;
-		double MeshRadius;
+		FBoxSphereBounds Bounds;
 		double CumulativeWeight;
 		TArray<FTransform> Transforms;
 	};
@@ -947,11 +1030,10 @@ void ANGSolarSystemGenerator::GeneratePlanetAsteroids(const UNGSolarSystemDefini
 			continue;
 		}
 		const FBoxSphereBounds Bounds = Variant.Mesh->GetBounds();
-		const double MeshRadius = Bounds.SphereRadius + Bounds.Origin.Size();
-		if (MeshRadius > UE_SMALL_NUMBER)
+		if (Bounds.SphereRadius > UE_SMALL_NUMBER)
 		{
 			TotalWeight += Variant.Weight;
-			Batches.Add({ &Variant, MeshRadius, TotalWeight, {} });
+			Batches.Add({ &Variant, Bounds, TotalWeight, {} });
 			bHasCollisionVariants |= Variant.bCollision;
 		}
 	}
@@ -984,14 +1066,14 @@ void ANGSolarSystemGenerator::GeneratePlanetAsteroids(const UNGSolarSystemDefini
 			const double Angle = ArcCenter + Random.FRandRange(-1.35, 1.35);
 			const double HeightBias = Random.FRandRange(-0.08, 0.08);
 			Direction = (Outward * FMath::Cos(Angle) + Tangent * FMath::Sin(Angle) + ArcNormal * HeightBias).GetSafeNormal();
-			Distance = PlanetRadius * Random.FRandRange(1.62, 1.94);
+			Distance = PlanetRadius * Random.FRandRange(1.45, 2.36);
 			break;
 		}
 		case EPlanetDebrisShape::Clusters:
 		{
 			const FVector Axis = Random.FRand() < 0.65f ? Outward : SecondCluster;
-			Direction = Random.VRandCone(Axis, 0.43f);
-			Distance = PlanetRadius * Random.FRandRange(1.50, 2.25);
+			Direction = Random.VRandCone(Axis, 0.72f);
+			Distance = PlanetRadius * Random.FRandRange(1.42, 2.40);
 			break;
 		}
 		default:
@@ -1001,8 +1083,8 @@ void ANGSolarSystemGenerator::GeneratePlanetAsteroids(const UNGSolarSystemDefini
 		}
 
 		const FVector Position = Direction * Distance;
-		const double SizeBias = FMath::Square(Random.FRand());
-		const double AsteroidRadius = PlanetRadius * FMath::Lerp(0.004, 0.032, SizeBias);
+		const double SizeBias = FMath::Pow(Random.FRand(), 3.f);
+		const double AsteroidRadius = PlanetRadius * FMath::Lerp(0.0008, 0.021, SizeBias);
 		const bool bOverlaps = PlacedAsteroids.ContainsByPredicate([&](const FVector4& Other)
 		{
 			const FVector OtherPosition(Other.X, Other.Y, Other.Z);
@@ -1025,10 +1107,13 @@ void ANGSolarSystemGenerator::GeneratePlanetAsteroids(const UNGSolarSystemDefini
 			}
 		}
 
-		const FRotator Rotation(Random.FRandRange(0.0, 360.0), Random.FRandRange(0.0, 360.0), Random.FRandRange(0.0, 360.0));
+		const double Pitch = Random.FRandRange(0.0, 360.0);
+		const double Yaw = Random.FRandRange(0.0, 360.0);
+		const double Roll = Random.FRandRange(0.0, 360.0);
 		if (bCanRender || Batch->Variant->bCollision)
 		{
-			Batch->Transforms.Emplace(Rotation, Position, FVector(AsteroidRadius / Batch->MeshRadius));
+			FTransform& Transform = Batch->Transforms.Emplace_GetRef(FRotator(Pitch, Yaw, Roll), Position, FVector(AsteroidRadius / Batch->Bounds.SphereRadius));
+			Transform.AddToTranslation(-Transform.TransformVector(Batch->Bounds.Origin));
 		}
 	}
 
@@ -1040,6 +1125,11 @@ void ANGSolarSystemGenerator::GeneratePlanetAsteroids(const UNGSolarSystemDefini
 		}
 		UInstancedStaticMeshComponent* Asteroids = NewObject<UInstancedStaticMeshComponent>(&Planet, NAME_None, RF_Transient);
 		Asteroids->SetupAttachment(Planet.GetRootComponent());
+		if (Definition.UsesOrbitalLighting())
+		{
+			Asteroids->SetCastShadow(false);
+			Asteroids->SetLightingChannels(false, true, false);
+		}
 		Asteroids->SetStaticMesh(Batch.Variant->Mesh);
 		Asteroids->SetCollisionProfileName(Batch.Variant->bCollision ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
 		Asteroids->SetCanEverAffectNavigation(false);

@@ -44,6 +44,8 @@ struct FNGPlanetTerrain
 	UPROPERTY(EditAnywhere, Category="Terrain", meta=(ClampMin="0", ClampMax="0.08")) float Relief = 0.018f;
 	UPROPERTY(EditAnywhere, Category="Terrain", meta=(ClampMin="0", ClampMax="16")) int32 ImpactCraterCount = 8;
 	UPROPERTY(EditAnywhere, Category="Terrain", meta=(ClampMin="32", ClampMax="256")) int32 LongitudeSegments = 128;
+	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin="0", ClampMax="2")) float SurfaceGravityScale = 1.f;
+	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ClampMin="100", Units="cm")) double GravityFalloffDistance = 4000.0;
 };
 
 USTRUCT(BlueprintType)
@@ -74,21 +76,28 @@ struct FNGAsteroidBelt
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category="Belt") TArray<FNGAsteroidMesh> Meshes;
-	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0")) int32 Count = 2600;
+	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0")) int32 Count = 780;
 	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="1", Units="cm")) double Radius = 95000.0;
 	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0", Units="cm")) double HalfWidth = 14000.0;
 	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0", Units="cm")) double HalfThickness = 8500.0;
-	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0.01")) float MinMeshScale = 8.f;
-	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0.01")) float MaxMeshScale = 135.f;
-	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0.5")) float ScaleExponent = 3.5f;
+	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0.01", ToolTip="Minimum scale relative to a 2 m bounding radius, before axis variation.")) float MinMeshScale = 2.f;
+	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0.01", ToolTip="Maximum scale relative to a 2 m bounding radius, before axis variation.")) float MaxMeshScale = 34.f;
+	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0.5")) float ScaleExponent = 5.5f;
 	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0.0", ClampMax="0.5")) float NonUniformScaleVariance = 0.22f;
 	UPROPERTY(EditAnywhere, Category="Belt", meta=(DisplayName="Density Frequency", ClampMin="1", ClampMax="24")) int32 ClusterCount = 7;
 	UPROPERTY(EditAnywhere, Category="Belt", meta=(DisplayName="Density Contrast", ClampMin="0.0", ClampMax="1.0")) float ClusterProbability = 0.6f;
 	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0")) int32 GapCount = 2;
 	UPROPERTY(EditAnywhere, Category="Belt", meta=(EditCondition="GapCount > 0", EditConditionHides, ClampMin="0.0", ClampMax="0.3")) float GapWidthRatio = 0.08f;
 	UPROPERTY(EditAnywhere, Category="Belt", meta=(ClampMin="0.0", ClampMax="2.0")) float SpiralTwist = 0.45f;
-	UPROPERTY(EditAnywhere, Category="Belt", meta=(EditCondition="Count > 0", EditConditionHides, ClampMin="0.0")) float LargeAsteroidScaleThreshold = 85.f;
-	UPROPERTY(EditAnywhere, Category="Belt", meta=(EditCondition="Count > 0", EditConditionHides, ClampMin="0", ClampMax="20")) int32 SubClusterDebrisCount = 6;
+	UPROPERTY(EditAnywhere, Category="Belt", meta=(EditCondition="Count > 0", EditConditionHides, ClampMin="0.0")) float LargeAsteroidScaleThreshold = 21.f;
+	UPROPERTY(EditAnywhere, Category="Belt", meta=(EditCondition="Count > 0", EditConditionHides, ClampMin="0", ClampMax="20")) int32 SubClusterDebrisCount = 3;
+
+	static constexpr double ReferenceRadius = 200.0;
+
+	double MaxRockRadius() const
+	{
+		return ReferenceRadius * FMath::Max(MinMeshScale, MaxMeshScale) * (1.0 + FMath::Clamp(NonUniformScaleVariance, 0.f, 0.5f));
+	}
 };
 
 USTRUCT(BlueprintType)
@@ -142,14 +151,19 @@ public:
 	UPROPERTY(EditAnywhere, Category="Sun", meta=(ClampMin="0")) float SunLightIntensity = 12.f;
 	UPROPERTY(EditAnywhere, Category="Sun", meta=(ClampMin="0")) float SunLightSourceAngle = 1.5f;
 	UPROPERTY(EditAnywhere, Category="Sun") bool bAutoAimSunLight = true;
+	UPROPERTY(EditAnywhere, Category="Sun", meta=(EditCondition="bAutoAimSunLight")) bool bUseOrbitalLighting = true;
+	UPROPERTY(EditAnywhere, Category="Sun", meta=(EditCondition="bAutoAimSunLight && bUseOrbitalLighting", ClampMin="1", Units="cm")) float OrbitalLightRadius = 4500000.f;
+	bool UsesOrbitalLighting() const { return bAutoAimSunLight && bUseOrbitalLighting; }
 	UPROPERTY(EditAnywhere, Category="Sun", meta=(EditConditionHides, EditCondition="bAutoAimSunLight")) FVector SunLightTarget = FVector::ZeroVector;
 	UPROPERTY(EditAnywhere, Category="Sun", meta=(EditConditionHides, EditCondition="!bAutoAimSunLight")) FRotator SunLightRotation = FRotator(-12.0, -8.0, 0.0);
 	UPROPERTY(EditAnywhere, Category="Sun") FLinearColor SkyFillColor = FLinearColor(0.08f, 0.12f, 0.22f);
 	UPROPERTY(EditAnywhere, Category="Sun", meta=(ClampMin="0")) float SkyFillIntensity = 0.06f;
+	UPROPERTY(EditAnywhere, Category="Sun", meta=(EditCondition="bAutoAimSunLight && bUseOrbitalLighting", ClampMin="0", Units="lx")) float OrbitalFillIntensity = 0.30f;
+	UPROPERTY(EditAnywhere, Category="Sun", meta=(EditCondition="bAutoAimSunLight && bUseOrbitalLighting")) FRotator OrbitalFillRotation = FRotator(38.f, 119.f, 0.f);
 	UPROPERTY(EditAnywhere, Category="Planets") TArray<FNGSolarPlanet> Planets;
 	UPROPERTY(EditAnywhere, Category="Procedural") FNGProceduralPlanetsSettings ProceduralPlanets;
 	UPROPERTY(EditAnywhere, Category="Asteroids") FNGAsteroidBelt AsteroidBelt;
-	UPROPERTY(EditAnywhere, Category="Asteroids", meta=(ClampMin="0")) int32 PlanetAsteroidCount = 240;
+	UPROPERTY(EditAnywhere, Category="Asteroids", meta=(ClampMin="0")) int32 PlanetAsteroidCount = 80;
 
 	UPROPERTY(EditAnywhere, Category="Sky") TObjectPtr<UStaticMesh> SkyMesh;
 	UPROPERTY(EditAnywhere, Category="Sky", meta=(EditCondition="SkyMesh != nullptr", EditConditionHides)) TObjectPtr<UMaterialInterface> SkyMaterial;

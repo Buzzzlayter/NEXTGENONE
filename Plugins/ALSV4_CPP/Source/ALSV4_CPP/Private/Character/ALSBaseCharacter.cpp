@@ -22,6 +22,7 @@
 #include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "Math/RotationMatrix.h"
 
 
 const FName NAME_FP_Camera(TEXT("FP_Camera"));
@@ -30,6 +31,40 @@ const FName NAME_RagdollPose(TEXT("RagdollPose"));
 const FName NAME_RotationAmount(TEXT("RotationAmount"));
 const FName NAME_YawOffset(TEXT("YawOffset"));
 const FName NAME_root(TEXT("root"));
+
+namespace
+{
+bool GetNonStandardGravityUp(const ACharacter* Character, FVector& OutUp)
+{
+	const FVector GravityDirection = Character->GetCharacterMovement()->GetGravityDirection().GetSafeNormal();
+	if (GravityDirection.IsNearlyZero() || GravityDirection.Equals(FVector::DownVector, KINDA_SMALL_NUMBER))
+	{
+		return false;
+	}
+	OutUp = -GravityDirection;
+	return true;
+}
+
+FVector ProjectDirectionToUp(const FVector& Direction, const FVector& Up)
+{
+	return FVector::VectorPlaneProject(Direction, Up).GetSafeNormal();
+}
+
+void InterpCharacterAroundUp(ACharacter* Character, const FVector& Direction, const FVector& Up, float DeltaTime,
+	float InterpSpeed)
+{
+	FVector CurrentForward = ProjectDirectionToUp(Character->GetActorForwardVector(), Up);
+	FVector TargetForward = ProjectDirectionToUp(Direction, Up);
+	if (CurrentForward.IsNearlyZero()) CurrentForward = ProjectDirectionToUp(FVector::ForwardVector, Up);
+	if (CurrentForward.IsNearlyZero()) CurrentForward = ProjectDirectionToUp(FVector::RightVector, Up);
+	if (TargetForward.IsNearlyZero()) TargetForward = CurrentForward;
+	const float Angle = FMath::Atan2(FVector::DotProduct(FVector::CrossProduct(CurrentForward, TargetForward), Up),
+		FVector::DotProduct(CurrentForward, TargetForward));
+	const float InterpolatedAngle = FMath::FInterpTo(0.0f, Angle, DeltaTime, InterpSpeed);
+	const FVector NewForward = FQuat(Up, InterpolatedAngle).RotateVector(CurrentForward);
+	Character->SetActorRotation(FRotationMatrix::MakeFromXZ(NewForward, Up).Rotator());
+}
+}
 
 
 AALSBaseCharacter::AALSBaseCharacter(const FObjectInitializer& ObjectInitializer)
@@ -996,7 +1031,10 @@ void AALSBaseCharacter::SetEssentialValues(float DeltaTime)
 	// velocity, so it does not take vertical movement into account. If the character is moving, update the last
 	// velocity rotation. This value is saved because it might be useful to know the last orientation of movement
 	// even after the character has stopped.
-	Speed = CurrentVel.Size2D();
+	FVector GravityUp;
+	Speed = GetNonStandardGravityUp(this, GravityUp)
+		? FVector::VectorPlaneProject(CurrentVel, GravityUp).Size()
+		: CurrentVel.Size2D();
 	bIsMoving = Speed > 1.0f;
 	if (bIsMoving)
 	{
@@ -1042,6 +1080,18 @@ void AALSBaseCharacter::UpdateCharacterMovement()
 
 void AALSBaseCharacter::UpdateGroundedRotation(float DeltaTime)
 {
+	FVector GravityUp;
+	if (GetNonStandardGravityUp(this, GravityUp) && MovementAction == EALSMovementAction::None)
+	{
+		const bool bVelocityHeading = RotationMode == EALSRotationMode::VelocityDirection ||
+			(RotationMode == EALSRotationMode::LookingDirection && Gait == EALSGait::Sprinting);
+		const FVector Heading = bVelocityHeading ? GetVelocity() : AimingRotation.Vector();
+		InterpCharacterAroundUp(this, Heading, GravityUp, DeltaTime,
+			bVelocityHeading ? CalculateGroundedRotationRate() : 20.0f);
+		TargetRotation = GetActorRotation();
+		return;
+	}
+
 	if (MovementAction == EALSMovementAction::None)
 	{
 		const bool bCanUpdateMovingRot = ((bIsMoving && bHasMovementInput) || Speed > 150.0f) && !HasAnyRootMotion();
@@ -1122,6 +1172,25 @@ void AALSBaseCharacter::UpdateGroundedRotation(float DeltaTime)
 
 void AALSBaseCharacter::UpdateInAirRotation(float DeltaTime)
 {
+	FVector GravityUp;
+	if (GetNonStandardGravityUp(this, GravityUp))
+	{
+		FVector Heading = GetActorForwardVector();
+		if (IsPoweredFlightActive() || RotationMode == EALSRotationMode::VelocityDirection)
+		{
+			Heading = GetVelocity();
+		}
+		else if (RotationMode == EALSRotationMode::Aiming)
+		{
+			Heading = AimingRotation.Vector();
+		}
+		InterpCharacterAroundUp(this, Heading, GravityUp, DeltaTime,
+			RotationMode == EALSRotationMode::Aiming ? 15.0f : 5.0f);
+		TargetRotation = GetActorRotation();
+		InAirRotation = GetActorRotation();
+		return;
+	}
+
 	if (MovementAction == EALSMovementAction::None && IsPoweredFlightActive() && !HasAnyRootMotion())
 	{
 		if (Speed > 0.0f)
@@ -1252,6 +1321,12 @@ void AALSBaseCharacter::ForwardMovementAction_Implementation(float Value)
 {
 	if (MovementState == EALSMovementState::Grounded || MovementState == EALSMovementState::InAir)
 	{
+		FVector Up;
+		if (GetNonStandardGravityUp(this, Up))
+		{
+			AddMovementInput(ProjectDirectionToUp(GetControlRotation().Vector(), Up), Value);
+			return;
+		}
 		// Default camera relative movement behavior
 		const FRotator DirRotator(0.0f, AimingRotation.Yaw, 0.0f);
 		AddMovementInput(UKismetMathLibrary::GetForwardVector(DirRotator), Value);
@@ -1262,6 +1337,12 @@ void AALSBaseCharacter::RightMovementAction_Implementation(float Value)
 {
 	if (MovementState == EALSMovementState::Grounded || MovementState == EALSMovementState::InAir)
 	{
+		FVector Up;
+		if (GetNonStandardGravityUp(this, Up))
+		{
+			AddMovementInput(FVector::CrossProduct(Up, GetControlRotation().Vector()).GetSafeNormal(), Value);
+			return;
+		}
 		// Default camera relative movement behavior
 		const FRotator DirRotator(0.0f, AimingRotation.Yaw, 0.0f);
 		AddMovementInput(UKismetMathLibrary::GetRightVector(DirRotator), Value);

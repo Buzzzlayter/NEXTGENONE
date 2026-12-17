@@ -12,7 +12,9 @@ public:
     virtual void BeginPlay() override;
     virtual void OnPossess(APawn* ControlledPawn) override;
     virtual void OnRep_Pawn() override;
+    virtual void UpdateRotation(float DeltaTime) override;
 private:
+	FVector PreviousViewUp = FVector::UpVector;
 	TWeakObjectPtr<APawn> PreviousInputPawn;
     void RefreshPawnPresentation();
 };

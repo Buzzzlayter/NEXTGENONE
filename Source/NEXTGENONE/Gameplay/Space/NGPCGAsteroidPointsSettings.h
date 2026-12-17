@@ -1,8 +1,23 @@
 #pragma once
 
 #include "Gameplay/Space/NGSolarSystemDefinition.h"
+#include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "PCGSettings.h"
 #include "NGPCGAsteroidPointsSettings.generated.h"
+
+class UPCGMeshSelectorWeighted;
+
+UCLASS(Hidden)
+class UNGPCGAsteroidSelector : public UPCGMeshSelectorBase
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(Instanced) TObjectPtr<UPCGMeshSelectorWeighted> WeightedSelector;
+
+	virtual bool SelectMeshInstances(FPCGStaticMeshSpawnerContext& Context, const UPCGStaticMeshSpawnerSettings* Settings,
+		const UPCGBasePointData* InPointData, TArray<FPCGMeshInstanceList>& OutMeshInstances, UPCGBasePointData* OutPointData) const override;
+};
 
 UCLASS(Hidden)
 class UNGPCGAsteroidPointsSettings : public UPCGSettings
@@ -12,7 +27,6 @@ class UNGPCGAsteroidPointsSettings : public UPCGSettings
 public:
 	UPROPERTY() FTransform BeltTransform = FTransform::Identity;
 	UPROPERTY() FNGAsteroidBelt Belt;
-	UPROPERTY() double BaseMeshRadius = 0.0;
 	UPROPERTY() int32 LayoutSeed = 0;
 	UPROPERTY() TArray<FVector4> AvoidSpheres;
 

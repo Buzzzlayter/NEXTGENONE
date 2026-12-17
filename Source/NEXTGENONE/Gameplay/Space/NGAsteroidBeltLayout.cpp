@@ -11,6 +11,9 @@ FNGAsteroidBeltLayout::FNGAsteroidBeltLayout(const FNGAsteroidBelt& Belt, int32 
 	const double OffsetY = Random.FRandRange(-128.0, 128.0);
 	const double OffsetZ = Random.FRandRange(-128.0, 128.0);
 	NoiseOffset = FVector(OffsetX, OffsetY, OffsetZ);
+	ArcPhase = Random.FRandRange(0.0, 2.0 * UE_DOUBLE_PI);
+	ArcFrequency = Random.RandRange(1, FMath::Clamp(Belt.ClusterCount, 1, 6));
+	VerticalWarp = Random.FRandRange(0.12, 0.38) * FMath::Clamp(Belt.ClusterProbability, 0.f, 1.f);
 	InnerRadiusSquared = FMath::Square(FMath::Max(0.0, Belt.Radius - Belt.HalfWidth));
 	OuterRadiusSquared = FMath::Square(FMath::Max(0.0, Belt.Radius + Belt.HalfWidth));
 }
@@ -23,6 +26,7 @@ FVector FNGAsteroidBeltLayout::Sample(const FRandomStream& Random) const
 	const double GapSpacing = 1.0 / (GapCount + 1.0);
 	const double HalfGapWidth = FMath::Clamp(Settings.GapWidthRatio, 0.f, 0.3f) * 0.5;
 
+	double BestAcceptance = -1.0;
 	FVector Position = FVector::ZeroVector;
 	for (int32 Attempt = 0; Attempt < 6; ++Attempt)
 	{
@@ -39,19 +43,26 @@ FVector FNGAsteroidBeltLayout::Sample(const FRandomStream& Random) const
 		const double Fractal = Coarse * 0.48 + Medium * 0.33 + Fine * 0.19;
 		const double Density = FMath::SmoothStep(-0.28, 0.34, Fractal);
 		const double HeightFalloff = 1.0 - 0.35 * FMath::SmoothStep(0.55, 1.0, FMath::Abs(HeightT));
-		double Acceptance = FMath::Lerp(1.0, FMath::Lerp(0.36, 1.0, Density), DensityContrast) * HeightFalloff;
+		double Acceptance = FMath::Lerp(1.0, FMath::Lerp(0.16, 1.0, Density), DensityContrast) * HeightFalloff;
 
 		if (GapCount > 0 && HalfGapWidth > 0.0)
 		{
 			const double WarpedRadiusT = RadiusT - Coarse * FMath::Min(0.15, GapSpacing * 0.38);
 			const double GapCenter = FMath::Clamp(FMath::RoundToDouble(WarpedRadiusT / GapSpacing), 1.0, static_cast<double>(GapCount)) * GapSpacing;
 			const double GapEdge = FMath::SmoothStep(HalfGapWidth * 0.2, HalfGapWidth, FMath::Abs(WarpedRadiusT - GapCenter));
-			Acceptance *= FMath::Lerp(0.65, 1.0, GapEdge);
+			Acceptance *= FMath::Lerp(0.08, 1.0, GapEdge);
 		}
 
-		const double TwistedAngle = Angle + (RadiusT - 0.5) * Settings.SpiralTwist;
-		Position = FVector(Radius * FMath::Cos(TwistedAngle), Radius * FMath::Sin(TwistedAngle), HeightT * Settings.HalfThickness);
-		if (Random.FRand() <= Acceptance)
+		const bool bAccepted = Random.FRand() <= Acceptance;
+		if (bAccepted || Acceptance > BestAcceptance)
+		{
+			BestAcceptance = Acceptance;
+			const double ArcOffset = 0.72 * DensityContrast * FMath::Sin(ArcFrequency * Angle + ArcPhase) / ArcFrequency;
+			const double TwistedAngle = Angle + ArcOffset + (RadiusT - 0.5) * Settings.SpiralTwist;
+			const double Height = FMath::Lerp(HeightT, FMath::Sin(TwistedAngle * 2.0 + ArcPhase), VerticalWarp);
+			Position = FVector(Radius * FMath::Cos(TwistedAngle), Radius * FMath::Sin(TwistedAngle), Height * Settings.HalfThickness);
+		}
+		if (bAccepted)
 		{
 			break;
 		}

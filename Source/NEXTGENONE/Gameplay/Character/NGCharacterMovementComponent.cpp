@@ -4,7 +4,9 @@
 #include "GameplayTags/NGGameplayTags.h"
 #include "AbilitySystem/NGAbilitySystem.h"
 #include "AbilitySystemGlobals.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "Gameplay/Gravity/NGGravityWorldSubsystem.h"
 
 class FNGJetpackSavedMove final : public UALSCharacterMovementComponent::FSavedMove_My
 {
@@ -165,6 +167,7 @@ FNetworkPredictionData_Client* UNGCharacterMovementComponent::GetPredictionData_
 
 void UNGCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
+	UpdateLocalGravity();
 	if (!bReplaySettings)
 	{
 		MoveSettings = ContextSettings;
@@ -188,6 +191,43 @@ void UNGCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float Del
 	if (IsMovingOnGround() && MoveSettings.MaxRiseSpeed > 0.f
 		&& GetJetpackThrustAcceleration() > FMath::Abs(GetGravityZ()))
 		SetMovementMode(MOVE_Falling);
+}
+
+void UNGCharacterMovementComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	UpdateLocalGravity();
+}
+
+void UNGCharacterMovementComponent::SimulateMovement(float DeltaSeconds)
+{
+	UpdateLocalGravity();
+	Super::SimulateMovement(DeltaSeconds);
+}
+
+void UNGCharacterMovementComponent::UpdateLocalGravity()
+{
+	if (!UpdatedComponent || !GetWorld()) return;
+	const UNGGravityWorldSubsystem* GravitySubsystem = GetWorld()->GetSubsystem<UNGGravityWorldSubsystem>();
+	FVector Direction = FVector::ZeroVector;
+	float Scale = 1.f;
+	if (GravitySubsystem && GravitySubsystem->SampleGravity(UpdatedComponent->GetComponentLocation(), Direction, Scale))
+	{
+		bGravitySubsystemControlled = true;
+		LocalGravityScale = FMath::IsFinite(Scale) ? FMath::Max(0.f, Scale) : 0.f;
+		if (!Direction.IsNearlyZero()) SetGravityDirection(Direction);
+	}
+	else if (bGravitySubsystemControlled)
+	{
+		bGravitySubsystemControlled = false;
+		LocalGravityScale = 1.f;
+		SetGravityDirection(FVector::DownVector);
+	}
+}
+
+float UNGCharacterMovementComponent::GetGravityZ() const
+{
+	return Super::GetGravityZ() * LocalGravityScale;
 }
 
 float UNGCharacterMovementComponent::GetJetpackThrustAcceleration() const

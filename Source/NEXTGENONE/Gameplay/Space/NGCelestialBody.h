@@ -16,7 +16,7 @@ class NEXTGENONE_API ANGCelestialBody : public AActor
 
 public:
 	ANGCelestialBody();
-	void Configure(const FNGSolarBody& Appearance, const FNGPlanetTerrain* Terrain, FName BodyId, int32 BodySeed);
+	void Configure(const FNGSolarBody& Appearance, const FNGPlanetTerrain* Terrain, FName BodyId, int32 BodySeed, const FVector& InSunPositionWS, bool bInUseOrbitalLighting = false, bool bInIsSun = false);
 	FName GetPlanetId() const { return PlanetId; }
 	int32 GetSeed() const { return Seed; }
 	double GetSurfaceRadius() const { return SurfaceRadius; }
@@ -24,10 +24,11 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void GenerateSurface();
+	const FNGPlanetTerrain& GetTerrainDefinition() const { return TerrainDefinition; }
 
 private:
 	void BuildBodyVisuals();
-	void GenerateSurface();
 	UStaticMeshComponent* AddVisual(UStaticMesh* Mesh, UMaterialInterface* Material, float Scale, const FRotator& Rotation = FRotator::ZeroRotator);
 
 	UPROPERTY(EditAnywhere, Category="Planet") FName PlanetId = TEXT("Planet");
@@ -41,4 +42,16 @@ private:
 	UPROPERTY(Transient) TObjectPtr<USceneComponent> SurfaceVisual;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Clouds;
 	double SurfaceRadius = 0.0;
+	FVector SunPositionWS = FVector::ZeroVector;
+	bool bUseOrbitalLighting = false;
+	bool bIsSun = false;
+};
+
+UCLASS(NotPlaceable, meta=(PrioritizeCategories="Planet"))
+class NEXTGENONE_API ANGPlayablePlanet final : public ANGCelestialBody
+{
+	GENERATED_BODY()
+
+protected:
+	virtual void GenerateSurface() override;
 };

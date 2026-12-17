@@ -14,6 +14,9 @@ public:
 private:
 	const FNGAsteroidBelt& Settings;
 	FVector NoiseOffset = FVector::ZeroVector;
+	double ArcPhase = 0.0;
+	double ArcFrequency = 1.0;
+	double VerticalWarp = 0.0;
 	double InnerRadiusSquared = 0.0;
 	double OuterRadiusSquared = 0.0;
 };
