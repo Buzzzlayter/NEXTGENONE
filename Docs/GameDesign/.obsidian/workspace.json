@@ -1,0 +1,209 @@
+{
+  "main": {
+    "id": "8323acac71d6b888",
+    "type": "split",
+    "children": [
+      {
+        "id": "5f4b22a4c5b3eaaa",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "adea3ce089b12097",
+            "type": "leaf",
+            "state": {
+              "type": "image",
+              "state": {
+                "file": "Концепты/08-Астероид.png"
+              },
+              "icon": "lucide-image",
+              "title": "08-Астероид"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "eede9339b16acafd",
+    "type": "split",
+    "children": [
+      {
+        "id": "20f8dfb1cb2aed00",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "420c107de2cde261",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-folder-closed",
+              "title": "Файловый менеджер"
+            }
+          },
+          {
+            "id": "0f09526217ac72cb",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "Поиск"
+            }
+          },
+          {
+            "id": "9b9921b43badf44f",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-bookmark",
+              "title": "Закладки"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "ed1c91515978825c",
+    "type": "split",
+    "children": [
+      {
+        "id": "a1e0ff08c43bad83",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "8a118de4c9b580fe",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "file": "Концепты/08-Астероид.png",
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "Обратные ссылки"
+            }
+          },
+          {
+            "id": "4227d356aacfefe2",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "Концепты/08-Астероид.png",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "Исходящие ссылки"
+            }
+          },
+          {
+            "id": "0d1a4c1b6e98b6ef",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "Теги"
+            }
+          },
+          {
+            "id": "d023d3ad8dc83987",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "Все свойства"
+            }
+          },
+          {
+            "id": "ad15babeb95fd530",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "Концепты/08-Астероид.png",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "Структура"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:Меню быстрого перехода": false,
+      "graph:Граф": false,
+      "canvas:Создать новый холст": false,
+      "daily-notes:Сегодняшняя заметка": false,
+      "templates:Вставить шаблон": false,
+      "command-palette:Открыть палитру команд": false,
+      "bases:Создать новую базу": false
+    }
+  },
+  "active": "adea3ce089b12097",
+  "lastOpenFiles": [
+    "Концепты/07-На-астероиде.png",
+    "Концепты/06-Обшивка.png",
+    "Концепты/05-Каньон.png",
+    "Концепты/04-Аванпост.png",
+    "Концепты/02-Закрытый-корпус.png",
+    "Концепты/03-Мастерская.png",
+    "Концепты/01-Открытый-корпус.png",
+    "Замысел NEXTGENONE.md",
+    "Журнал NEXTGENONE.md",
+    "00 NEXTGENONE.md",
+    "Концепты робота.md",
+    "Крушение.md",
+    "Находки NEXTGENONE.md",
+    "Полигон движения.md",
+    "Наследники человечества.md",
+    "Концепты/08-Астероид.png",
+    "Концепты"
+  ]
+}
