@@ -7,8 +7,8 @@ float alignment = dot(-CameraVector, HoleDirection);
     float3 tangent = -CameraVector - alignment * HoleDirection;
     float sinSq = min(HorizonSin * HorizonSin, 0.95);
     float radiusSq = dot(tangent, tangent) * (1.0 - sinSq) / max(alignment * alignment * sinSq, 1e-8);
-    float weight = (1.0 - smoothstep(5.0, 20.25, radiusSq)) * saturate(Intensity * 4.0);
-    float deflection = 1.65 * weight / max(radiusSq - 0.32, 0.43);
+    float weight = (1.0 - smoothstep(2.0, 9.0, radiusSq)) * saturate(Intensity * 4.0);
+    float deflection = 1.12 * weight / max(radiusSq - 0.32, 0.43);
     warpedVector = normalize(CameraVector + tangent * deflection);
 }
 return warpedVector;
@@ -63,7 +63,7 @@ float shadow = 1.0 - smoothstep(0.994 - aa, 1.006 + aa, r);
 float edge = abs(r - 1.0);
 float width = max(0.013, aa * 0.65);
 float photon = exp2(-edge * edge / (width * width)) * (0.013 / width);
-float corona = exp2(-edge * 23.0) + 0.10 * exp2(-edge * 5.2);
+float corona = exp2(-edge * 26.0);
 corona *= smoothstep(0.64, 1.0, r);
 float phaseAngle = Phase * 6.2831853;
 float approaching = saturate(0.5 + 0.5 * p.x / max(r, 0.01));
@@ -114,6 +114,6 @@ float outer = 1.0 - smoothstep(2.1, 3.92, diskRadius);
 }
 float arc = abs(r - 1.085 - 0.064 * p.y);
 light += float3(1.0, 0.35, 0.075) * exp2(-arc * 65.0) * (0.24 + 0.65 * beam);
-float3 core = float3(0.004, 0.013, 0.024) * saturate(0.54 - 0.63 * p.y);
-return lerp(SkyColor, core, shadow * saturate(Intensity * 4.0)) + Intensity * light * (1.0 - smoothstep(3.5, 4.0, r));
+float skyVisibility = lerp(1.0, (1.0-shadow)*smoothstep(1.02,1.42,r), saturate(Intensity*4.0));
+return SkyColor * skyVisibility + Intensity * light * (1.0 - smoothstep(3.5, 4.0, r));
 """
