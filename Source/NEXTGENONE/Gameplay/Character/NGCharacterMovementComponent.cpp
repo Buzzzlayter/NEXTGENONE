@@ -105,6 +105,15 @@ void UNGCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float 
 	TGuardValue<bool> Reading(bReadingNetworkMove, CharacterOwner && CharacterOwner->HasAuthority());
 	if (bReadingNetworkMove) MoveGeneration = Data ? Data->InstallationGeneration : 0;
 	Super::MoveAutonomous(ClientTimeStamp, DeltaTime, CompressedFlags, NewAccel);
+
+	// The initial actor bunch can describe a stationary pawn. Schedule the first
+	// accepted client motion immediately, without changing the ongoing update rate.
+	if (bReadingNetworkMove && !bFirstClientMotionPublished && HasValidData() &&
+		CharacterOwner->IsReplicatingMovement() && !NewAccel.IsNearlyZero() && !Velocity.IsNearlyZero())
+	{
+		bFirstClientMotionPublished = true;
+		CharacterOwner->ForceNetUpdate();
+	}
 }
 
 UAbilitySystemComponent* UNGCharacterMovementComponent::GetJetpackASC() const
@@ -176,6 +185,16 @@ void UNGCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float Del
 	else if (MoveGeneration != ContextGeneration) { MoveGeneration = 0; SetJetpackRequested(false); }
 	bReplaySettings = false;
 	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+	// SimulateMovement has applied the network mode by this point. A quantized
+	// velocity or a change of local up can otherwise make UE skip its floor query.
+	if (bUseLocalGravityFrame && UsesReplicatedLocomotion() && IsMovingOnGround())
+	{
+		const EMovementMode ServerMode = GetPresentationMovementMode();
+		if (ServerMode == MOVE_Walking || ServerMode == MOVE_NavWalking)
+		{
+			Velocity = ProjectToGravityFloor(Velocity);
+		}
+	}
 	JetpackMoveThrustAlpha = 0.f;
 	if (!IsJetpackThrustActive()) { JetpackThrustAlpha = 0.f; return; }
 	if (!FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0.f) return;
@@ -213,13 +232,13 @@ void UNGCharacterMovementComponent::UpdateLocalGravity()
 	float Scale = 1.f;
 	if (GravitySubsystem && GravitySubsystem->SampleGravity(UpdatedComponent->GetComponentLocation(), Direction, Scale))
 	{
-		bGravitySubsystemControlled = true;
+		bUseLocalGravityFrame = true;
 		LocalGravityScale = FMath::IsFinite(Scale) ? FMath::Max(0.f, Scale) : 0.f;
 		if (!Direction.IsNearlyZero()) SetGravityDirection(Direction);
 	}
-	else if (bGravitySubsystemControlled)
+	else if (bUseLocalGravityFrame)
 	{
-		bGravitySubsystemControlled = false;
+		bUseLocalGravityFrame = false;
 		LocalGravityScale = 1.f;
 		SetGravityDirection(FVector::DownVector);
 	}

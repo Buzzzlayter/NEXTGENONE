@@ -4,6 +4,7 @@
 
 #include "Character/Animation/ALSCharacterAnimInstance.h"
 #include "Character/ALSBaseCharacter.h"
+#include "Character/ALSCharacterMovementComponent.h"
 #include "Library/ALSMathLibrary.h"
 #include "Components/ALSDebugComponent.h"
 
@@ -11,6 +12,16 @@
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
+
+namespace
+{
+float SafeAnimationRatio(double Value, double Divisor)
+{
+	if (!FMath::IsFinite(Value) || !FMath::IsFinite(Divisor) || FMath::Abs(Divisor) <= UE_SMALL_NUMBER) return 0.f;
+	const float Ratio = static_cast<float>(Value / Divisor);
+	return FMath::IsFinite(Ratio) ? Ratio : 0.f;
+}
+}
 
 static const FName NAME_BasePose_CLF(TEXT("BasePose_CLF"));
 static const FName NAME_BasePose_N(TEXT("BasePose_N"));
@@ -44,6 +55,7 @@ static const FName NAME__ALSCharacterAnimInstance__root(TEXT("root"));
 void UALSCharacterAnimInstance::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
+	PreviousIdleMeshRotation.Reset();
 	Character = Cast<AALSBaseCharacter>(TryGetPawnOwner());
 	if (Character)
 	{
@@ -66,9 +78,15 @@ void UALSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);
 
-	if (!Character || DeltaSeconds == 0.0f)
+	if (!Character || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0.0f)
 	{
 		return;
+	}
+
+	// Interpolation cannot recover from a non-finite value carried over from a previous frame.
+	if (!FMath::IsFinite(LeanAmount.LR) || !FMath::IsFinite(LeanAmount.FB))
+	{
+		LeanAmount = {};
 	}
 
 	// Update rest of character information. Others are reflected into anim bp when they're set inside character class
@@ -99,7 +117,13 @@ void UALSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	UpdateAimingValues(DeltaSeconds);
 	UpdateLayerValues();
+	const auto* Movement = Character->GetMyMovementComponent();
+	const bool bTrackIdleMesh = Movement && Movement->UsesGravityFrame() && Movement->UsesReplicatedLocomotion()
+		&& MovementState.Grounded() && Character->GetMovementAction() == EALSMovementAction::None
+		&& !CharacterInformation.bIsMoving;
+	if (!bTrackIdleMesh) PreviousIdleMeshRotation.Reset();
 	UpdateFootIK(DeltaSeconds);
+	if (bTrackIdleMesh) PreviousIdleMeshRotation = GetOwningComponent()->GetComponentQuat();
 
 	if (MovementState.Grounded())
 	{
@@ -240,15 +264,13 @@ void UALSCharacterAnimInstance::UpdateAimingValues(float DeltaSeconds)
 	                                                       CharacterInformation.AimingRotation, DeltaSeconds,
 	                                                       Config.SmoothedAimingRotationInterpSpeed);
 
-	// Calculate the Aiming angle and Smoothed Aiming Angle by getting
-	// the delta between the aiming rotation and the actor rotation.
-	FRotator Delta = CharacterInformation.AimingRotation - CharacterInformation.CharacterActorRotation;
-	Delta.Normalize();
+	// Body space keeps the sign of a left/right turn even on the side or underside of an asteroid.
+	const FQuat Body = CharacterInformation.CharacterActorRotation.Quaternion();
+	FRotator Delta = Body.UnrotateVector(CharacterInformation.AimingRotation.Vector()).Rotation();
 	AimingValues.AimingAngle.X = Delta.Yaw;
 	AimingValues.AimingAngle.Y = Delta.Pitch;
 
-	Delta = AimingValues.SmoothedAimingRotation - CharacterInformation.CharacterActorRotation;
-	Delta.Normalize();
+	Delta = Body.UnrotateVector(AimingValues.SmoothedAimingRotation.Vector()).Rotation();
 	SmoothedAimingAngle.X = Delta.Yaw;
 	SmoothedAimingAngle.Y = Delta.Pitch;
 
@@ -268,8 +290,7 @@ void UALSCharacterAnimInstance::UpdateAimingValues(float DeltaSeconds)
 	{
 		// Get the delta between the Movement Input rotation and Actor rotation and map it to a range of 0-1.
 		// This value is used in the aim offset behavior to make the character look toward the Movement Input.
-		Delta = CharacterInformation.MovementInput.ToOrientationRotator() - CharacterInformation.CharacterActorRotation;
-		Delta.Normalize();
+		Delta = Body.UnrotateVector(CharacterInformation.MovementInput).Rotation();
 		const float InterpTarget = FMath::GetMappedRangeValueClamped<float, float>({-180.0f, 180.0f}, {0.0f, 1.0f}, Delta.Yaw);
 
 		AimingValues.InputYawOffsetTime = FMath::FInterpTo(AimingValues.InputYawOffsetTime, InterpTarget,
@@ -372,7 +393,7 @@ void UALSCharacterAnimInstance::SetFootLocking(float DeltaSeconds, FName EnableF
 	{
 		UseFootLockCurve = FMath::Abs(GetCurveValue(NAME__ALSCharacterAnimInstance__RotationAmount)) <= 0.001f ||
 			Character->GetLocalRole() != ROLE_AutonomousProxy;
-		FootLockCurveVal = GetCurveValue(FootLockCurve) * (1.f / GetSkelMeshComponent()->AnimUpdateRateParams->UpdateRate);
+		FootLockCurveVal = GetCurveValue(FootLockCurve) * SafeAnimationRatio(1.f, GetSkelMeshComponent()->AnimUpdateRateParams->UpdateRate);
 	}
 	else
 	{
@@ -406,14 +427,23 @@ void UALSCharacterAnimInstance::SetFootLocking(float DeltaSeconds, FName EnableF
 
 void UALSCharacterAnimInstance::SetFootLockOffsets(float DeltaSeconds, FVector& LocalLoc, FRotator& LocalRot)
 {
+	if (PreviousIdleMeshRotation.IsSet())
+	{
+		// Network smoothing rotates the mesh relative to the capsule. Compensate only
+		// the rotation actually seen by the feet since the previous animation update.
+		const FQuat ToCurrentMesh = GetOwningComponent()->GetComponentQuat().Inverse() * PreviousIdleMeshRotation.GetValue();
+		LocalLoc = ToCurrentMesh.RotateVector(LocalLoc);
+		LocalRot = (ToCurrentMesh * LocalRot.Quaternion()).Rotator();
+		return;
+	}
+
 	FRotator RotationDifference = FRotator::ZeroRotator;
 	// Use the delta between the current and last updated rotation to find how much the foot should be rotated
 	// to remain planted on the ground.
-	if (Character->GetCharacterMovement()->IsMovingOnGround())
+	if (MovementState.Grounded())
 	{
-		RotationDifference = CharacterInformation.CharacterActorRotation - Character->GetCharacterMovement()->
-			GetLastUpdateRotation();
-		RotationDifference.Normalize();
+		const FQuat LastRotation = Character->GetCharacterMovement()->GetLastUpdateRotation().Quaternion();
+		RotationDifference = (LastRotation.Inverse() * CharacterInformation.CharacterActorRotation.Quaternion()).Rotator();
 	}
 
 	// Get the distance traveled between frames relative to the mesh rotation
@@ -578,15 +608,12 @@ void UALSCharacterAnimInstance::TurnInPlaceCheck(float DeltaSeconds)
 		                                                                TurnInPlaceValues.MinAngleDelay,
 		                                                                TurnInPlaceValues.MaxAngleDelay
 	                                                                },
-	                                                                AimingValues.AimingAngle.X);
+	                                                                FMath::Abs(AimingValues.AimingAngle.X));
 
 	// Step 2: Check if the Elapsed Delay time exceeds the set delay (mapped to the turn angle range). If so, trigger a Turn In Place.
 	if (TurnInPlaceValues.ElapsedDelayTime > ClampedAimAngle)
 	{
-		FRotator TurnInPlaceYawRot = CharacterInformation.AimingRotation;
-		TurnInPlaceYawRot.Roll = 0.0f;
-		TurnInPlaceYawRot.Pitch = 0.0f;
-		TurnInPlace(TurnInPlaceYawRot, 1.0f, 0.0f, false);
+		TurnInPlace(CharacterInformation.AimingRotation, 1.0f, 0.0f, false);
 	}
 }
 
@@ -690,10 +717,9 @@ void UALSCharacterAnimInstance::UpdateInAirValues(float DeltaSeconds, const FVec
 		const FVector FlightAcceleration = bWasPoweredFlight
 			? (CharacterInformation.Velocity - PreviousVelocity) / DeltaSeconds
 			: CharacterInformation.Acceleration;
-		const FVector HorizontalAcceleration(FlightAcceleration.X, FlightAcceleration.Y, 0.0);
-		const FRotator Facing(0.0, CharacterInformation.CharacterActorRotation.Yaw, 0.0);
 		const float AccelerationScale = FMath::Max(Character->GetCharacterMovement()->GetMaxAcceleration(), 1.0f);
-		const FVector LocalAcceleration = Facing.UnrotateVector(HorizontalAcceleration / AccelerationScale);
+		FVector LocalAcceleration = CharacterInformation.CharacterActorRotation.UnrotateVector(FlightAcceleration) / AccelerationScale;
+		LocalAcceleration.Z = 0.0;
 		const FVector ClampedAcceleration = LocalAcceleration.GetClampedToMaxSize(1.0);
 		InAirLeanAmount.LR = ClampedAcceleration.Y;
 		InAirLeanAmount.FB = ClampedAcceleration.X;
@@ -701,6 +727,10 @@ void UALSCharacterAnimInstance::UpdateInAirValues(float DeltaSeconds, const FVec
 	else
 	{
 		InAirLeanAmount = CalculateAirLeanAmount();
+	}
+	if (!FMath::IsFinite(InAirLeanAmount.LR) || !FMath::IsFinite(InAirLeanAmount.FB))
+	{
+		InAirLeanAmount = {};
 	}
 	LeanAmount.LR = FMath::FInterpTo(LeanAmount.LR, InAirLeanAmount.LR, DeltaSeconds, Config.GroundedLeanInterpSpeed);
 	LeanAmount.FB = FMath::FInterpTo(LeanAmount.FB, InAirLeanAmount.FB, DeltaSeconds, Config.GroundedLeanInterpSpeed);
@@ -728,6 +758,10 @@ FALSVelocityBlend UALSCharacterAnimInstance::CalculateVelocityBlend() const
 		CharacterInformation.CharacterActorRotation.UnrotateVector(CharacterInformation.Velocity.GetSafeNormal(0.1f));
 	const float Sum = FMath::Abs(LocRelativeVelocityDir.X) + FMath::Abs(LocRelativeVelocityDir.Y) +
 		FMath::Abs(LocRelativeVelocityDir.Z);
+	if (!FMath::IsFinite(Sum) || Sum <= UE_SMALL_NUMBER)
+	{
+		return {};
+	}
 	const FVector RelativeDir = LocRelativeVelocityDir / Sum;
 	FALSVelocityBlend Result;
 	Result.F = FMath::Clamp(RelativeDir.X, 0.0f, 1.0f);
@@ -742,17 +776,18 @@ FVector UALSCharacterAnimInstance::CalculateRelativeAccelerationAmount() const
 	// Calculate the Relative Acceleration Amount. This value represents the current amount of acceleration / deceleration
 	// relative to the actor rotation. It is normalized to a range of -1 to 1 so that -1 equals the Max Braking Deceleration,
 	// and 1 equals the Max Acceleration of the Character Movement Component.
-	if (FVector::DotProduct(CharacterInformation.Acceleration, CharacterInformation.Velocity) > 0.0f)
+	const auto* Movement = Character->GetCharacterMovement();
+	const float Limit = FVector::DotProduct(CharacterInformation.Acceleration, CharacterInformation.Velocity) > 0.0f
+		? Movement->GetMaxAcceleration()
+		: Movement->GetMaxBrakingDeceleration();
+	// Grounded animation can run while a simulated proxy predicts falling with zero braking.
+	if (!FMath::IsFinite(Limit) || Limit <= UE_SMALL_NUMBER || CharacterInformation.Acceleration.ContainsNaN())
 	{
-		const float MaxAcc = Character->GetCharacterMovement()->GetMaxAcceleration();
-		return CharacterInformation.CharacterActorRotation.UnrotateVector(
-			CharacterInformation.Acceleration.GetClampedToMaxSize(MaxAcc) / MaxAcc);
+		return FVector::ZeroVector;
 	}
 
-	const float MaxBrakingDec = Character->GetCharacterMovement()->GetMaxBrakingDeceleration();
-	return
-		CharacterInformation.CharacterActorRotation.UnrotateVector(
-			CharacterInformation.Acceleration.GetClampedToMaxSize(MaxBrakingDec) / MaxBrakingDec);
+	return CharacterInformation.CharacterActorRotation.UnrotateVector(
+		CharacterInformation.Acceleration.GetClampedToMaxSize(Limit) / Limit);
 }
 
 float UALSCharacterAnimInstance::CalculateStrideBlend() const
@@ -762,7 +797,7 @@ float UALSCharacterAnimInstance::CalculateStrideBlend() const
 	// It also allows the walk or run gait animations to blend independently while still matching the animation speed to
 	// the movement speed, preventing the character from needing to play a half walk+half run blend.
 	// The curves are used to map the stride amount to the speed for maximum control.
-	const float CurveTime = CharacterInformation.Speed / GetOwningComponent()->GetComponentScale().Z;
+	const float CurveTime = SafeAnimationRatio(CharacterInformation.Speed, GetOwningComponent()->GetComponentScale().Z);
 	const float ClampedGait = GetAnimCurveClamped(NAME_W_Gait, -1.0, 0.0f, 1.0f);
 	const float LerpedStrideBlend =
 		FMath::Lerp(StrideBlend_N_Walk->GetFloatValue(CurveTime), StrideBlend_N_Run->GetFloatValue(CurveTime),
@@ -783,14 +818,14 @@ float UALSCharacterAnimInstance::CalculateStandingPlayRate() const
 	// The lerps are determined by the "W_Gait" anim curve that exists on every locomotion cycle so
 	// that the play rate is always in sync with the currently blended animation.
 	// The value is also divided by the Stride Blend and the mesh scale so that the play rate increases as the stride or scale gets smaller
-	const float LerpedSpeed = FMath::Lerp(CharacterInformation.Speed / Config.AnimatedWalkSpeed,
-	                                      CharacterInformation.Speed / Config.AnimatedRunSpeed,
+	const float LerpedSpeed = FMath::Lerp(SafeAnimationRatio(CharacterInformation.Speed, Config.AnimatedWalkSpeed),
+	                                      SafeAnimationRatio(CharacterInformation.Speed, Config.AnimatedRunSpeed),
 	                                      GetAnimCurveClamped(NAME_W_Gait, -1.0f, 0.0f, 1.0f));
 
-	const float SprintAffectedSpeed = FMath::Lerp(LerpedSpeed, CharacterInformation.Speed / Config.AnimatedSprintSpeed,
+	const float SprintAffectedSpeed = FMath::Lerp(LerpedSpeed, SafeAnimationRatio(CharacterInformation.Speed, Config.AnimatedSprintSpeed),
 	                                              GetAnimCurveClamped(NAME_W_Gait, -2.0f, 0.0f, 1.0f));
 
-	return FMath::Clamp((SprintAffectedSpeed / Grounded.StrideBlend) / GetOwningComponent()->GetComponentScale().Z,
+	return FMath::Clamp(SafeAnimationRatio(SprintAffectedSpeed, Grounded.StrideBlend * GetOwningComponent()->GetComponentScale().Z),
 	                    0.0f, 3.0f);
 }
 
@@ -807,8 +842,7 @@ float UALSCharacterAnimInstance::CalculateCrouchingPlayRate() const
 	// Calculate the Crouching Play Rate by dividing the Character's speed by the Animated Speed.
 	// This value needs to be separate from the standing play rate to improve the blend from crouch to stand while in motion.
 	return FMath::Clamp(
-		CharacterInformation.Speed / Config.AnimatedCrouchSpeed / Grounded.StrideBlend / GetOwningComponent()->
-		GetComponentScale().Z,
+		SafeAnimationRatio(CharacterInformation.Speed, Config.AnimatedCrouchSpeed * Grounded.StrideBlend * GetOwningComponent()->GetComponentScale().Z),
 		0.0f, 2.0f);
 }
 
@@ -901,9 +935,7 @@ void UALSCharacterAnimInstance::TurnInPlace(FRotator TargetRotation, float PlayR
                                             bool OverrideCurrent)
 {
 	// Step 1: Set Turn Angle
-	FRotator Delta = TargetRotation - CharacterInformation.CharacterActorRotation;
-	Delta.Normalize();
-	const float TurnAngle = Delta.Yaw;
+	const float TurnAngle = CharacterInformation.CharacterActorRotation.UnrotateVector(TargetRotation.Vector()).Rotation().Yaw;
 
 	// Step 2: Choose Turn Asset based on the Turn Angle and Stance
 	FALSTurnInPlaceAsset TargetTurnAsset;
@@ -949,7 +981,7 @@ void UALSCharacterAnimInstance::TurnInPlace(FRotator TargetRotation, float PlayR
 	// Step 4: Scale the rotation amount (gets scaled in AnimGraph) to compensate for turn angle (If Allowed) and play rate.
 	if (TargetTurnAsset.ScaleTurnAngle)
 	{
-		Grounded.RotationScale = (TurnAngle / TargetTurnAsset.AnimatedAngle) * TargetTurnAsset.PlayRate * PlayRateScale;
+		Grounded.RotationScale = SafeAnimationRatio(TurnAngle, TargetTurnAsset.AnimatedAngle) * TargetTurnAsset.PlayRate * PlayRateScale;
 	}
 	else
 	{

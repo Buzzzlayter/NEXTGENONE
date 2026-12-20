@@ -48,6 +48,11 @@ class ALSV4_CPP_API UALSCharacterMovementComponent : public UCharacterMovementCo
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	virtual class FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 	virtual void OnMovementUpdated(float DeltaTime, const FVector& OldLocation, const FVector& OldVelocity) override;
+	// Animation and cosmetic effects only. Physics and ability checks use the simulated mode.
+	EMovementMode GetPresentationMovementMode() const;
+	bool UsesReplicatedLocomotion() const;
+	bool UsesGravityFrame() const { return bUseLocalGravityFrame || HasCustomGravity(); }
+
 	void DiscardMovementBeforeRagdollRecovery();
 
 	// Movement Settings Override
@@ -74,6 +79,10 @@ class ALSV4_CPP_API UALSCharacterMovementComponent : public UCharacterMovementCo
 	// Set Max Walking Speed (Called from the owning client)
 	UFUNCTION(BlueprintCallable, Category = "Movement Settings")
 	void SetAllowedGait(EALSGait NewAllowedGait);
+
+protected:
+	UPROPERTY(Transient)
+	bool bUseLocalGravityFrame = false;
 
 private:
 	void ApplyAllowedGaitSpeed();

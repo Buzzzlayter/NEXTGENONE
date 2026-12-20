@@ -77,6 +77,7 @@ private:
 	int32 MoveGeneration = 0;
 	bool bReplaySettings = false;
 	bool bReadingNetworkMove = false;
+	bool bFirstClientMotionPublished = false;
 	bool bJetpackRequested = false;
 	float JetpackThrustAlpha = 0.f;
 	float JetpackMoveThrustAlpha = 0.f;
@@ -84,7 +85,6 @@ private:
 	float FlightAirControlOverride = 0.f;
 	float FlightThrustScale = 1.f;
 	float LocalGravityScale = 1.f;
-	bool bGravitySubsystemControlled = false;
 	UAbilitySystemComponent* GetJetpackASC() const;
 	float GetJetpackThrustAcceleration() const;
 };

@@ -243,7 +243,7 @@ bool ANextgenoneCharacter::IsAimCameraActive() const
 bool ANextgenoneCharacter::IsPoweredFlightActive() const
 {
 	const auto* Movement = Cast<UNGCharacterMovementComponent>(GetCharacterMovement());
-	return Movement && Movement->IsFalling() && Movement->IsJetpackThrustActive();
+	return Movement && Movement->GetPresentationMovementMode() == MOVE_Falling && Movement->IsJetpackThrustActive();
 }
 
 void ANextgenoneCharacter::ApplyCombatPresentation()
