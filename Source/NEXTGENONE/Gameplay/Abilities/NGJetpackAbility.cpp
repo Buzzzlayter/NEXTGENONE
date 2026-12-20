@@ -64,7 +64,8 @@ void UNGJetpackAbility::ActivateAbility(FGameplayAbilitySpecHandle Handle, const
 	if (!IsActive())
 	{
 		// Do not leak a handle returned after a reentrant cancellation during effect application.
-		if (auto* ASC = ApplyingASC.Get(); ASC && AppliedEffect.IsValid()) ASC->RemoveActiveGameplayEffect(AppliedEffect);
+		if (auto* ASC = ApplyingASC.Get(); ASC && ASC->IsOwnerActorAuthoritative() && AppliedEffect.IsValid())
+			ASC->RemoveActiveGameplayEffect(AppliedEffect);
 		return;
 	}
 	StateEffect = AppliedEffect;
@@ -105,7 +106,8 @@ void UNGJetpackAbility::EndAbility(FGameplayAbilitySpecHandle Handle, const FGam
 		ASC->RegisterGenericGameplayTagEvent().Remove(BlockingTagHandle);
 		const auto Effect = StateEffect;
 		StateEffect.Invalidate();
-		if (Effect.IsValid()) ASC->RemoveActiveGameplayEffect(Effect);
+		// GAS reconciles the predicted copy on the owning client.
+		if (ASC->IsOwnerActorAuthoritative() && Effect.IsValid()) ASC->RemoveActiveGameplayEffect(Effect);
 	}
 	JetpackASC.Reset();
 	BlockingTagHandle.Reset();

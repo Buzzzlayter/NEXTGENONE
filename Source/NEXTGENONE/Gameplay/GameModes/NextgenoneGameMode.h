@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "Engine/TimerHandle.h"
+#include "Gameplay/GameModes/NGPlayerStart.h"
 #include "NextgenoneGameMode.generated.h"
 
 class APlayerController;
@@ -21,6 +22,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="NEXTGENONE|Respawn", meta=(ClampMin="1")) float CorpseLifetime = 15.f;
 
 protected:
+	UPROPERTY(EditDefaultsOnly, Category="NEXTGENONE|Respawn")
+	FNGSpawnPlacement DefaultPlacement;
+
+	virtual APawn* SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot) override;
 	virtual void InitStartSpot_Implementation(AActor* StartSpot, AController* NewPlayer) override;
 
 private:

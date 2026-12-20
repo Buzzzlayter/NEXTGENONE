@@ -13,6 +13,21 @@ UALSCharacterMovementComponent::UALSCharacterMovementComponent(const FObjectInit
 {
 }
 
+bool UALSCharacterMovementComponent::UsesReplicatedLocomotion() const
+{
+	return CharacterOwner && CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy && CharacterOwner->IsReplicatingMovement();
+}
+
+EMovementMode UALSCharacterMovementComponent::GetPresentationMovementMode() const
+{
+	if (!UsesReplicatedLocomotion()) return MovementMode;
+
+	TEnumAsByte<EMovementMode> Mode, GroundMode;
+	uint8 CustomMode;
+	UnpackNetworkMovementMode(CharacterOwner->GetReplicatedMovementMode(), Mode, CustomMode, GroundMode);
+	return Mode;
+}
+
 void UALSCharacterMovementComponent::DiscardMovementBeforeRagdollRecovery()
 {
 	if (ClientPredictionData)

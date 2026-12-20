@@ -53,6 +53,7 @@ public:
 	}
 
 	virtual void Tick(float DeltaTime) override;
+	virtual void PostNetReceive() override;
 
 	virtual void BeginPlay() override;
 
@@ -351,6 +352,9 @@ protected:
 	void SetActorLocationDuringRagdoll(float DeltaSeconds);
 
 	/** State Changes */
+
+	UPROPERTY(Transient)
+	bool bTrackingAirHeading = false;
 
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 

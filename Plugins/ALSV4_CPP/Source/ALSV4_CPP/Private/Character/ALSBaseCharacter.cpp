@@ -34,15 +34,16 @@ const FName NAME_root(TEXT("root"));
 
 namespace
 {
-bool GetNonStandardGravityUp(const ACharacter* Character, FVector& OutUp)
+void ApplyLocomotionMode(AALSBaseCharacter* Character, EMovementMode Mode)
 {
-	const FVector GravityDirection = Character->GetCharacterMovement()->GetGravityDirection().GetSafeNormal();
-	if (GravityDirection.IsNearlyZero() || GravityDirection.Equals(FVector::DownVector, KINDA_SMALL_NUMBER))
+	if (Mode == MOVE_Walking || Mode == MOVE_NavWalking)
 	{
-		return false;
+		Character->SetMovementState(EALSMovementState::Grounded);
 	}
-	OutUp = -GravityDirection;
-	return true;
+	else if (Mode == MOVE_Falling)
+	{
+		Character->SetMovementState(EALSMovementState::InAir);
+	}
 }
 
 FVector ProjectDirectionToUp(const FVector& Direction, const FVector& Up)
@@ -161,6 +162,7 @@ void AALSBaseCharacter::Tick(float DeltaTime)
 
 	// Set required values
 	SetEssentialValues(DeltaTime);
+
 
 	if (MovementState == EALSMovementState::Grounded)
 	{
@@ -802,26 +804,35 @@ void AALSBaseCharacter::SetActorLocationDuringRagdoll(float DeltaSeconds)
 	SetActorLocationAndTargetRotation(NewRagdollLoc, TargetRagdollRotation);
 }
 
+void AALSBaseCharacter::PostNetReceive()
+{
+	Super::PostNetReceive();
+
+	// A predicted transition can match the incoming mode and skip OnMovementModeChanged.
+	if (MyCharacterMovementComponent && MyCharacterMovementComponent->UsesReplicatedLocomotion() &&
+		(MovementState == EALSMovementState::Grounded || MovementState == EALSMovementState::InAir ||
+		 MovementState == EALSMovementState::None))
+	{
+		ApplyLocomotionMode(this, MyCharacterMovementComponent->GetPresentationMovementMode());
+	}
+}
+
 void AALSBaseCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
 {
 	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
 
-	// Use the Character Movement Mode changes to set the Movement States to the right values. This allows you to have
-	// a custom set of movement states but still use the functionality of the default character movement component.
-
-	if (GetCharacterMovement()->MovementMode == MOVE_Walking ||
-		GetCharacterMovement()->MovementMode == MOVE_NavWalking)
+	// Mantle and ragdoll recovery explicitly restore a local mode before replication catches up.
+	if (MyCharacterMovementComponent && MyCharacterMovementComponent->UsesReplicatedLocomotion() &&
+		MovementState != EALSMovementState::Mantling && MovementState != EALSMovementState::Ragdoll)
 	{
-		SetMovementState(EALSMovementState::Grounded);
+		return;
 	}
-	else if (GetCharacterMovement()->MovementMode == MOVE_Falling)
-	{
-		SetMovementState(EALSMovementState::InAir);
-	}
+	ApplyLocomotionMode(this, GetCharacterMovement()->MovementMode);
 }
 
 void AALSBaseCharacter::OnMovementStateChanged(const EALSMovementState PreviousState)
 {
+	bTrackingAirHeading = false;
 	if (MovementState == EALSMovementState::InAir)
 	{
 		if (MovementAction == EALSMovementAction::None)
@@ -1015,7 +1026,8 @@ void AALSBaseCharacter::SetEssentialValues(float DeltaTime)
 
 	// Interp AimingRotation to current control rotation for smooth character rotation movement. Decrease InterpSpeed
 	// for slower but smoother movement.
-	AimingRotation = FMath::RInterpTo(AimingRotation, ReplicatedControlRotation, DeltaTime, 30);
+	const FRotator PreviousAim = AimingRotation;
+	AimingRotation = FMath::QInterpTo(AimingRotation.Quaternion(), ReplicatedControlRotation.Quaternion(), DeltaTime, 30).Rotator();
 
 	// These values represent how the capsule is moving as well as how it wants to move, and therefore are essential
 	// for any data driven animation system. They are also used throughout the system for various functions,
@@ -1024,17 +1036,15 @@ void AALSBaseCharacter::SetEssentialValues(float DeltaTime)
 	const FVector CurrentVel = GetVelocity();
 
 	// Set the amount of Acceleration.
-	const FVector NewAcceleration = (CurrentVel - PreviousVelocity) / DeltaTime;
+	const FVector NewAcceleration = DeltaTime > UE_SMALL_NUMBER && FMath::IsFinite(DeltaTime)
+		? (CurrentVel - PreviousVelocity) / DeltaTime : FVector::ZeroVector;
 	Acceleration = NewAcceleration.IsNearlyZero() || IsLocallyControlled() ? NewAcceleration : Acceleration / 2;
 
 	// Determine if the character is moving by getting it's speed. The Speed equals the length of the horizontal (x y)
 	// velocity, so it does not take vertical movement into account. If the character is moving, update the last
 	// velocity rotation. This value is saved because it might be useful to know the last orientation of movement
 	// even after the character has stopped.
-	FVector GravityUp;
-	Speed = GetNonStandardGravityUp(this, GravityUp)
-		? FVector::VectorPlaneProject(CurrentVel, GravityUp).Size()
-		: CurrentVel.Size2D();
+	Speed = MyCharacterMovementComponent->ProjectToGravityFloor(CurrentVel).Size();
 	bIsMoving = Speed > 1.0f;
 	if (bIsMoving)
 	{
@@ -1056,8 +1066,12 @@ void AALSBaseCharacter::SetEssentialValues(float DeltaTime)
 
 	// Set the Aim Yaw rate by comparing the current and previous Aim Yaw value, divided by Delta Seconds.
 	// This represents the speed the camera is rotating left to right.
+	const FQuat Body = GetActorQuat();
+	const bool bGravityFrame = MyCharacterMovementComponent->UsesGravityFrame();
+	const float PreviousLocalYaw = bGravityFrame ? Body.UnrotateVector(PreviousAim.Vector()).Rotation().Yaw : PreviousAimYaw;
+	const float LocalYaw = bGravityFrame ? Body.UnrotateVector(AimingRotation.Vector()).Rotation().Yaw : AimingRotation.Yaw;
 	AimYawRate = DeltaTime > UE_SMALL_NUMBER
-		? FMath::Abs(FMath::FindDeltaAngleDegrees(PreviousAimYaw, AimingRotation.Yaw)) / DeltaTime
+		? FMath::Abs(FMath::FindDeltaAngleDegrees(PreviousLocalYaw, LocalYaw)) / DeltaTime
 		: 0.0;
 }
 
@@ -1080,25 +1094,31 @@ void AALSBaseCharacter::UpdateCharacterMovement()
 
 void AALSBaseCharacter::UpdateGroundedRotation(float DeltaTime)
 {
-	FVector GravityUp;
-	if (GetNonStandardGravityUp(this, GravityUp) && MovementAction == EALSMovementAction::None)
-	{
-		const bool bVelocityHeading = RotationMode == EALSRotationMode::VelocityDirection ||
-			(RotationMode == EALSRotationMode::LookingDirection && Gait == EALSGait::Sprinting);
-		const FVector Heading = bVelocityHeading ? GetVelocity() : AimingRotation.Vector();
-		InterpCharacterAroundUp(this, Heading, GravityUp, DeltaTime,
-			bVelocityHeading ? CalculateGroundedRotationRate() : 20.0f);
-		TargetRotation = GetActorRotation();
-		return;
-	}
-
 	if (MovementAction == EALSMovementAction::None)
 	{
+		const bool bGravityFrame = MyCharacterMovementComponent->UsesGravityFrame();
+		const FVector GravityUp = -MyCharacterMovementComponent->GetGravityDirection();
 		const bool bCanUpdateMovingRot = ((bIsMoving && bHasMovementInput) || Speed > 150.0f) && !HasAnyRootMotion();
 		if (bCanUpdateMovingRot)
 		{
+			// While moving, follow the server. At rest every role must consume its own
+			// RotationAmount curve so the turn stays in phase with the planted foot.
+			if (bGravityFrame && MyCharacterMovementComponent->UsesReplicatedLocomotion())
+			{
+				TargetRotation = GetActorRotation();
+				return;
+			}
+
 			const float GroundedRotationRate = CalculateGroundedRotationRate();
-			if (RotationMode == EALSRotationMode::VelocityDirection)
+			if (bGravityFrame)
+			{
+				const bool bVelocityHeading = RotationMode == EALSRotationMode::VelocityDirection ||
+					(RotationMode == EALSRotationMode::LookingDirection && Gait == EALSGait::Sprinting);
+				const FVector Heading = bVelocityHeading ? GetVelocity() : AimingRotation.Vector();
+				InterpCharacterAroundUp(this, Heading, GravityUp, DeltaTime, bVelocityHeading ? GroundedRotationRate : 20.f);
+				TargetRotation = GetActorRotation();
+			}
+			else if (RotationMode == EALSRotationMode::VelocityDirection)
 			{
 				// Velocity Direction Rotation
 				SmoothCharacterRotation({0.0f, LastVelocityRotation.Yaw, 0.0f}, 800.0f, GroundedRotationRate,
@@ -1128,7 +1148,12 @@ void AALSBaseCharacter::UpdateGroundedRotation(float DeltaTime)
 		}
 		else
 		{
-			// Not Moving
+			// Keep the feet planted while the view turns. Only the animation curve and aim limits steer idle yaw.
+			if (bGravityFrame && !GetActorUpVector().Equals(GravityUp, UE_SMALL_NUMBER))
+			{
+				SetActorRotation(FQuat::FindBetweenNormals(GetActorUpVector(), GravityUp) * GetActorQuat());
+				TargetRotation = GetActorRotation();
+			}
 
 			if ((ViewMode == EALSViewMode::ThirdPerson && RotationMode == EALSRotationMode::Aiming) ||
 				ViewMode == EALSViewMode::FirstPerson)
@@ -1144,7 +1169,16 @@ void AALSBaseCharacter::UpdateGroundedRotation(float DeltaTime)
 
 			if (FMath::Abs(RotAmountCurve) > 0.001f)
 			{
-				if (GetLocalRole() == ROLE_AutonomousProxy)
+				if (bGravityFrame)
+				{
+					// A sparse server tick can sample the peak of the curve for an entire frame.
+					// Do not rotate past the view or keep turning after the player reverses direction.
+					const float Remaining = GetActorQuat().UnrotateVector(AimingRotation.Vector()).Rotation().Yaw;
+					const float Step = FMath::Clamp(RotAmountCurve * DeltaTime * 30.f,
+						FMath::Min(0.f, Remaining), FMath::Max(0.f, Remaining));
+					SetActorRotation(FQuat(GravityUp, FMath::DegreesToRadians(Step)) * GetActorQuat());
+				}
+				else if (GetLocalRole() == ROLE_AutonomousProxy)
 				{
 					TargetRotation.Yaw = UKismetMathLibrary::NormalizeAxis(
 						TargetRotation.Yaw + (RotAmountCurve * (DeltaTime / (1.0f / 30.0f))));
@@ -1172,13 +1206,21 @@ void AALSBaseCharacter::UpdateGroundedRotation(float DeltaTime)
 
 void AALSBaseCharacter::UpdateInAirRotation(float DeltaTime)
 {
-	FVector GravityUp;
-	if (GetNonStandardGravityUp(this, GravityUp))
+	const FVector GravityUp = -MyCharacterMovementComponent->GetGravityDirection();
+	if (MyCharacterMovementComponent->UsesGravityFrame())
 	{
+		// SmoothCorrection already applies the server's full orientation on simulated proxies.
+		if (MyCharacterMovementComponent->UsesReplicatedLocomotion())
+		{
+			TargetRotation = InAirRotation = GetActorRotation();
+			return;
+		}
 		FVector Heading = GetActorForwardVector();
 		if (IsPoweredFlightActive() || RotationMode == EALSRotationMode::VelocityDirection)
 		{
-			Heading = GetVelocity();
+			// Hysteresis in cm/s prevents vertical thrust and quantization noise from steering the character.
+			bTrackingAirHeading = Speed > (bTrackingAirHeading ? 2.f : 5.f);
+			if (bTrackingAirHeading) Heading = MyCharacterMovementComponent->ProjectToGravityFloor(GetVelocity());
 		}
 		else if (RotationMode == EALSRotationMode::Aiming)
 		{
@@ -1304,6 +1346,15 @@ float AALSBaseCharacter::CalculateGroundedRotationRate() const
 
 void AALSBaseCharacter::LimitRotation(float AimYawMin, float AimYawMax, float InterpSpeed, float DeltaTime)
 {
+	if (MyCharacterMovementComponent->UsesGravityFrame())
+	{
+		const float AimYaw = GetActorQuat().UnrotateVector(AimingRotation.Vector()).Rotation().Yaw;
+		const float Excess = AimYaw - FMath::Clamp(AimYaw, AimYawMin, AimYawMax);
+		const float Step = FMath::FInterpTo(0.f, Excess, DeltaTime, InterpSpeed);
+		SetActorRotation(FQuat(GetActorUpVector(), FMath::DegreesToRadians(Step)) * GetActorQuat());
+		TargetRotation = GetActorRotation();
+		return;
+	}
 	// Prevent the character from rotating past a certain angle.
 	FRotator Delta = AimingRotation - GetActorRotation();
 	Delta.Normalize();
@@ -1321,9 +1372,9 @@ void AALSBaseCharacter::ForwardMovementAction_Implementation(float Value)
 {
 	if (MovementState == EALSMovementState::Grounded || MovementState == EALSMovementState::InAir)
 	{
-		FVector Up;
-		if (GetNonStandardGravityUp(this, Up))
+		if (MyCharacterMovementComponent->UsesGravityFrame())
 		{
+			const FVector Up = -MyCharacterMovementComponent->GetGravityDirection();
 			AddMovementInput(ProjectDirectionToUp(GetControlRotation().Vector(), Up), Value);
 			return;
 		}
@@ -1337,9 +1388,9 @@ void AALSBaseCharacter::RightMovementAction_Implementation(float Value)
 {
 	if (MovementState == EALSMovementState::Grounded || MovementState == EALSMovementState::InAir)
 	{
-		FVector Up;
-		if (GetNonStandardGravityUp(this, Up))
+		if (MyCharacterMovementComponent->UsesGravityFrame())
 		{
+			const FVector Up = -MyCharacterMovementComponent->GetGravityDirection();
 			AddMovementInput(FVector::CrossProduct(Up, GetControlRotation().Vector()).GetSafeNormal(), Value);
 			return;
 		}

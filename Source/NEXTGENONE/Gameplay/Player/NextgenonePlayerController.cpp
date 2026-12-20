@@ -1,5 +1,6 @@
 #include "Gameplay/Player/NextgenonePlayerController.h"
 #include "Character/ALSBaseCharacter.h"
+#include "Character/ALSCharacterMovementComponent.h"
 #include "NGGameUserSettings.h"
 #include "Input/NGGameplayInputComponent.h"
 #include "Components/ALSDebugComponent.h"
@@ -10,7 +11,8 @@ void ANextgenonePlayerController::UpdateRotation(float DeltaTime)
 {
 	ACharacter* ControlledCharacter = GetCharacter();
 	const FVector Up = ControlledCharacter ? -ControlledCharacter->GetCharacterMovement()->GetGravityDirection() : FVector::UpVector;
-	if (!ControlledCharacter || Up.Equals(FVector::UpVector, UE_KINDA_SMALL_NUMBER) || !PlayerCameraManager)
+	const auto* Movement = ControlledCharacter ? Cast<UALSCharacterMovementComponent>(ControlledCharacter->GetCharacterMovement()) : nullptr;
+	if (!PlayerCameraManager || (Movement ? !Movement->UsesGravityFrame() : Up.Equals(FVector::UpVector, UE_KINDA_SMALL_NUMBER)))
 	{
 		PreviousViewUp = FVector::UpVector;
 		Super::UpdateRotation(DeltaTime);

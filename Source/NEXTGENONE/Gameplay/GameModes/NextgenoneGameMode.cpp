@@ -2,6 +2,11 @@
 #include "Gameplay/Character/NextgenoneCharacter.h"
 #include "Gameplay/Player/NextgenonePlayerController.h"
 #include "Gameplay/Player/NextgenonePlayerState.h"
+#include "Gameplay/GameModes/NGSpawnWorldSubsystem.h"
+#include "Engine/World.h"
+#if WITH_EDITOR
+#include "Engine/PlayerStartPIE.h"
+#endif
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerStart.h"
 #include "Gameplay/StateMachine/NGCharacterStateMachineComponent.h"
@@ -9,14 +14,38 @@
 #include "GameplayTags/NGGameplayTags.h"
 #include "TimerManager.h"
 
+APawn* ANextgenoneGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot)
+{
+	const auto* PlayerStart = Cast<APlayerStart>(StartSpot);
+#if WITH_EDITOR
+	if (StartSpot && StartSpot->IsA<APlayerStartPIE>())
+		return Super::SpawnDefaultPawnFor_Implementation(NewPlayer, StartSpot);
+#endif
+	if (!PlayerStart)
+		return Super::SpawnDefaultPawnFor_Implementation(NewPlayer, StartSpot);
+
+	const auto* CustomStart = Cast<ANGPlayerStart>(PlayerStart);
+	const auto& Placement = CustomStart ? CustomStart->Placement : DefaultPlacement;
+	const UClass* PawnClass = GetDefaultPawnClassForController(NewPlayer);
+	const auto* Template = PawnClass ? Cast<ANextgenoneCharacter>(PawnClass->GetDefaultObject()) : nullptr;
+	const auto* Spawns = GetWorld()->GetSubsystem<UNGSpawnWorldSubsystem>();
+	FTransform Transform;
+	if (!Template || !Spawns || !Spawns->FindSpawnTransform(PlayerStart->GetActorTransform(), *Template, Placement, Transform))
+	{
+		// Preserve standard UE spawning on maps without a gravity source or suitable terrain.
+		return Super::SpawnDefaultPawnFor_Implementation(NewPlayer, StartSpot);
+	}
+	return SpawnDefaultPawnAtTransform(NewPlayer, Transform);
+}
+
 void ANextgenoneGameMode::InitStartSpot_Implementation(AActor* StartSpot, AController* NewPlayer)
 {
 	Super::InitStartSpot_Implementation(StartSpot, NewPlayer);
 
+	const auto* PlayerStart = Cast<APlayerStart>(StartSpot);
 	auto* Team = UNGTeamComponent::Find(NewPlayer);
 	if (!Team || !Team->GetTeamName().IsNone()) return;
 
-	const auto* PlayerStart = Cast<APlayerStart>(StartSpot);
 	if (PlayerStart && !PlayerStart->PlayerStartTag.IsNone())
 		Team->SetTeamName(PlayerStart->PlayerStartTag);
 }

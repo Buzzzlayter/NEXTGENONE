@@ -110,6 +110,8 @@ private:
 
 	/** Foot IK */
 
+	TOptional<FQuat> PreviousIdleMeshRotation;
+
 	void SetFootLocking(float DeltaSeconds, FName EnableFootIKCurve, FName FootLockCurve, FName IKFootBone,
                           float& CurFootLockAlpha, bool& UseFootLockCurve,
                           FVector& CurFootLockLoc, FRotator& CurFootLockRot);
