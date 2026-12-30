@@ -41,11 +41,6 @@ void ANGPlayableAsteroid::OnConstruction(const FTransform& Transform)
 	BuildMesh();
 }
 
-void ANGPlayableAsteroid::Rebuild()
-{
-	BuildMesh(true);
-}
-
 void ANGPlayableAsteroid::BeginPlay()
 {
 	Super::BeginPlay();
@@ -56,7 +51,7 @@ void ANGPlayableAsteroid::BeginPlay()
 void ANGPlayableAsteroid::PostRegisterAllComponents()
 {
 	Super::PostRegisterAllComponents();
-	if (!IsTemplate() && GetWorld() && GetWorld()->WorldType == EWorldType::Editor && LastResolution == 0)
+	if (!BakedSurface && !IsTemplate() && GetWorld() && GetWorld()->WorldType == EWorldType::Editor && LastResolution == 0)
 	{
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
 		{
@@ -81,9 +76,15 @@ void ANGPlayableAsteroid::ConfigureGravity()
 	GravitySource->Configure(Radii, Relief, SurfaceGravityScale, GravityFalloffDistance);
 }
 
+void ANGPlayableAsteroid::GenerateSurface(FNGPlayableAsteroidMesh& Surface, int32 SurfaceResolution) const
+{
+	Surface.Generate(Radii, SurfaceResolution, Seed, Relief, CraterCount, TerrainBlend, GetActorScale3D(), RoadWidth, BuildingPadRadius);
+}
+
 void ANGPlayableAsteroid::BuildMesh(bool bForce)
 {
 	ConfigureGravity();
+	if (BakedSurface) return;
 	Mesh->SetMaterial(0, Material);
 	if (!bForce && Mesh->GetNumSections() > 0 && LastSeed == Seed && LastRadii == Radii && LastResolution == Resolution
 		&& LastRelief == Relief && LastCraterCount == CraterCount && LastTerrainBlend == TerrainBlend
@@ -94,7 +95,7 @@ void ANGPlayableAsteroid::BuildMesh(bool bForce)
 	}
 
 	FNGPlayableAsteroidMesh GeneratedMesh;
-	GeneratedMesh.Generate(Radii, Resolution, Seed, Relief, CraterCount, TerrainBlend, GetActorScale3D(), RoadWidth, BuildingPadRadius);
+	GenerateSurface(GeneratedMesh, FMath::Clamp(Resolution, 8, 256));
 	Mesh->CreateMeshSection_LinearColor(0, GeneratedMesh.Vertices, GeneratedMesh.Triangles, GeneratedMesh.Normals,
 		GeneratedMesh.UVs, GeneratedMesh.Colors, GeneratedMesh.Tangents, true, false);
 	LastSeed = Seed;
@@ -108,10 +109,10 @@ void ANGPlayableAsteroid::BuildMesh(bool bForce)
 	LastClusterCount = ClusterCount;
 	LastGeology = Geology;
 	LastScale = GetActorScale3D();
-	BuildOutcrops(GeneratedMesh);
+	BuildOutcrops(GeneratedMesh, false);
 }
 
-void ANGPlayableAsteroid::BuildOutcrops(const FNGPlayableAsteroidMesh& Surface)
+void ANGPlayableAsteroid::BuildOutcrops(const FNGPlayableAsteroidMesh& Surface, bool bBake)
 {
 	for (UInstancedStaticMeshComponent* Component : Outcrops)
 	{
@@ -134,7 +135,8 @@ void ANGPlayableAsteroid::BuildOutcrops(const FNGPlayableAsteroidMesh& Surface)
 	{
 		if (Groups[Index].IsEmpty()) continue;
 		UStaticMesh* Asset = Assets[Index];
-		UInstancedStaticMeshComponent* Instances = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+		UInstancedStaticMeshComponent* Instances = NewObject<UInstancedStaticMeshComponent>(this, NAME_None,
+			bBake ? RF_Transactional : RF_Transient | RF_DuplicateTransient);
 		Instances->SetupAttachment(Mesh);
 		Instances->SetAbsolute(false, false, true);
 		Instances->SetMobility(EComponentMobility::Static);
@@ -144,7 +146,18 @@ void ANGPlayableAsteroid::BuildOutcrops(const FNGPlayableAsteroidMesh& Surface)
 		Instances->SetCollisionProfileName(bDecorative ? UCollisionProfile::NoCollision_ProfileName : UCollisionProfile::BlockAll_ProfileName);
 		if (bDecorative) Instances->SetCullDistances(0, 10000);
 		Instances->AddInstances(Groups[Index], false, false, false);
-		Outcrops.Add(Instances);
+		if (bBake)
+		{
+#if WITH_EDITORONLY_DATA
+			Instances->bHasPerInstanceHitProxies = true;
+#endif
+			AddInstanceComponent(Instances);
+			BakedOutcrops.Add(Instances);
+		}
+		else
+		{
+			Outcrops.Add(Instances);
+		}
 		Instances->RegisterComponent();
 	}
 }

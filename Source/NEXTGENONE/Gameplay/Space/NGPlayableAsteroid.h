@@ -5,6 +5,7 @@
 #include "NGPlayableAsteroid.generated.h"
 
 class UProceduralMeshComponent;
+class UStaticMeshComponent;
 class UMaterialInterface;
 class UInstancedStaticMeshComponent;
 class UNGPlayableAsteroidGeology;
@@ -19,8 +20,13 @@ class NEXTGENONE_API ANGPlayableAsteroid : public AActor
 public:
 	ANGPlayableAsteroid();
 
-	UFUNCTION(CallInEditor, Category="Asteroid")
-	void Rebuild();
+#if WITH_EDITOR
+	UFUNCTION(CallInEditor, Category="Asteroid", meta=(ToolTip="Return to procedural preview. Removes generated baked components from this actor, keeping the asset on disk."))
+	void Preview();
+
+	UFUNCTION(CallInEditor, Category="Asteroid", meta=(ToolTip="Bake a new Nanite mesh and generated rock instances. Save the level to keep the new assignment."))
+	void Bake();
+#endif
 
 	double GetExclusionRadius() const;
 
@@ -35,7 +41,25 @@ protected:
 private:
 	void ConfigureGravity();
 	void BuildMesh(bool bForce = false);
-	void BuildOutcrops(const FNGPlayableAsteroidMesh& Surface);
+	void GenerateSurface(FNGPlayableAsteroidMesh& Surface, int32 SurfaceResolution) const;
+	void BuildOutcrops(const FNGPlayableAsteroidMesh& Surface, bool bBake);
+#if WITH_EDITOR
+	void RemoveBakedComponents();
+#endif
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category="Asteroid|Bake", meta=(ClampMin="8", ClampMax="1024"))
+	int32 NaniteResolution = 1024;
+
+	UPROPERTY(EditAnywhere, Category="Asteroid|Bake", meta=(ClampMin="8", ClampMax="256"))
+	int32 CollisionResolution = 256;
+#endif
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> BakedSurface;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> BakedOutcrops;
 
 	UPROPERTY(EditAnywhere, Category="Asteroid", meta=(DisplayPriority="14"))
 	TObjectPtr<UNGPlayableAsteroidGeology> Geology;

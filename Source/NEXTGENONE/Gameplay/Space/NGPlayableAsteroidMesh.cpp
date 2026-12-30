@@ -130,7 +130,7 @@ void FNGPlayableAsteroidMesh::Generate(const FVector& Radii, int32 Resolution, i
 	Colors.Reset();
 
 	const FVector SafeRadii = Radii.GetAbs().ComponentMax(FVector(1.0));
-	const int32 FaceResolution = FMath::Clamp(Resolution, 8, 256);
+	const int32 FaceResolution = FMath::Clamp(Resolution, 8, 1024);
 	const int32 Side = FaceResolution + 1;
 	const int32 VerticesPerFace = Side * Side;
 	const double ReliefScale = FMath::Clamp(static_cast<double>(Relief), 0.0, 0.2);

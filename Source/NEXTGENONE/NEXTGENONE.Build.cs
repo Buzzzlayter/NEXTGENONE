@@ -13,6 +13,9 @@ public class NEXTGENONE : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "SlateCore", "PhysicsCore", "Niagara", "PCG", "ProceduralMeshComponent", "NavigationSystem", "GeometryCollectionEngine", "FieldSystemEngine", "CommonLoadingScreen" });
 
-		
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "AssetTools", "MeshDescription", "StaticMeshDescription", "UnrealEd" });
+		}
 	}
 }
