@@ -24,6 +24,22 @@ namespace
 		return Projected.X + Projected.Y + Projected.Z;
 	}
 
+	FQuat GetBuildRotation(const FVector& GravityUp, const ANGBuiltStructure* SnapTarget, uint8 QuarterTurns)
+	{
+		const FVector Up = SnapTarget ? SnapTarget->GetActorUpVector() : GravityUp;
+		const FQuat GravityFrame = FQuat::FindBetweenNormals(FVector::UpVector, Up);
+		FQuat Base = GravityFrame;
+		if (SnapTarget)
+		{
+			const FQuat TargetRotation = SnapTarget->GetActorQuat();
+			const FVector LocalForward = TargetRotation.UnrotateVector(GravityFrame.GetForwardVector());
+			const double LocalYaw = FMath::Atan2(LocalForward.Y, LocalForward.X);
+			const int32 AlignmentTurns = FMath::RoundToInt(LocalYaw / UE_DOUBLE_HALF_PI);
+			Base = TargetRotation * FQuat(FVector::UpVector, AlignmentTurns * UE_DOUBLE_HALF_PI);
+		}
+		return Base * FQuat(FVector::UpVector, QuarterTurns * UE_DOUBLE_HALF_PI);
+	}
+
 	bool IsClear(const APawn& Pawn, const UNGBuildDefinition& Definition, const FTransform& Transform)
 	{
 		FCollisionObjectQueryParams Objects;
@@ -115,8 +131,7 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 	const FVector Up = Movement ? -Movement->GetGravityDirection() : Pawn.GetActorUpVector();
 	const auto* FixedMesh = Cast<UStaticMeshComponent>(Surface);
 	const bool bSnap = Structure && FixedMesh && FixedMesh->GetStaticMesh();
-	const FQuat Base = bSnap ? Structure->GetActorQuat() : FRotationMatrix::MakeFromZX(Up, Pawn.GetActorForwardVector()).ToQuat();
-	const FQuat Rotation = Base * FQuat(FVector::UpVector, QuarterTurns * UE_HALF_PI);
+	const FQuat Rotation = GetBuildRotation(Up, bSnap ? Structure : nullptr, QuarterTurns);
 	const FBox Bounds = Definition.GetBounds();
 	FVector Normal = Hit.ImpactNormal;
 	FVector Contact = Hit.ImpactPoint;
