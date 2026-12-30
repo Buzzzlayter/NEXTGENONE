@@ -2,6 +2,7 @@
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuiltStructure.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -12,16 +13,11 @@ namespace
 {
 	constexpr double BuildReach = 900.;
 	constexpr double SurfaceClearance = 0.75;
-
-	FVector GetWorldExtent(const FBox& Bounds, const FQuat& Rotation, const FVector& Normal)
-	{
-		return Bounds.GetExtent() * Rotation.UnrotateVector(Normal).GetAbs();
-	}
+	constexpr double EdgeSnapRange = 55.;
 
 	double GetSupportDistance(const FBox& Bounds, const FQuat& Rotation, const FVector& Normal)
 	{
-		const FVector Projected = GetWorldExtent(Bounds, Rotation, Normal);
-		return Projected.X + Projected.Y + Projected.Z;
+		return FVector::DotProduct(Bounds.GetExtent(), Rotation.UnrotateVector(Normal).GetAbs());
 	}
 
 	FQuat GetBuildRotation(const FVector& GravityUp, const ANGBuiltStructure* SnapTarget, uint8 QuarterTurns)
@@ -58,36 +54,54 @@ namespace
 		return true;
 	}
 
-	FVector SnapToFace(const FBox& MovingBounds, const FQuat& Rotation, const FHitResult& Hit,
-		const UStaticMeshComponent& FixedMesh, FVector& Normal)
+	struct FSnapFace
 	{
-		const FTransform FixedTransform = FixedMesh.GetComponentTransform();
-		const FBox Bounds = FixedMesh.GetStaticMesh()->GetBoundingBox();
-		const FVector LocalNormal = FixedTransform.InverseTransformVectorNoScale(Normal);
-		int32 FaceAxis = 0;
-		for (int32 Axis = 1; Axis < 3; ++Axis)
-			if (FMath::Abs(LocalNormal[Axis]) > FMath::Abs(LocalNormal[FaceAxis])) FaceAxis = Axis;
-		FVector FaceNormal = FVector::ZeroVector;
-		FaceNormal[FaceAxis] = FMath::Sign(LocalNormal[FaceAxis]);
-		Normal = FixedTransform.TransformVectorNoScale(FaceNormal);
+		FTransform Transform;
+		double Score;
+	};
 
-		const FVector LocalHit = FixedTransform.InverseTransformPosition(Hit.ImpactPoint);
-		const FVector Extent = Bounds.GetExtent();
-		FVector FacePoint = Bounds.GetCenter() + Extent * FaceNormal;
-		FVector MovingOffset = FVector::ZeroVector;
+	void AddSnapFaces(const UStaticMeshComponent& Mesh, const ANGBuiltStructure& Structure, const FHitResult& Hit,
+		const FBox& MovingBounds, const FVector& Up, uint8 QuarterTurns, TArray<FSnapFace>& Faces)
+	{
+		const UStaticMesh* StaticMesh = Mesh.GetStaticMesh();
+		if (!StaticMesh) return;
+		const FTransform Frame = Structure.GetActorTransform();
+		const FBox Target = StaticMesh->GetBoundingBox().TransformBy(Mesh.GetComponentTransform().GetRelativeTransform(Frame));
+		const FQuat Rotation = GetBuildRotation(Up, &Structure, QuarterTurns);
+		const FQuat RelativeRotation = Frame.GetRotation().Inverse() * Rotation;
+		const FVector Point = Frame.InverseTransformPosition(Hit.ImpactPoint);
+		const FVector LocalNormal = Frame.InverseTransformVectorNoScale(Hit.ImpactNormal);
+		const FVector Normal = LocalNormal.GetAbs();
+		const bool bDirectHit = Hit.GetComponent() == &Mesh;
+		const int32 HitAxis = Normal.X >= Normal.Y && Normal.X >= Normal.Z ? 0 : (Normal.Y >= Normal.Z ? 1 : 2);
+		const FVector TargetCenter = Target.GetCenter();
+
 		for (int32 Axis = 0; Axis < 3; ++Axis)
 		{
-			if (Axis == FaceAxis) continue;
-			const double RelativeHit = LocalHit[Axis] - FacePoint[Axis];
-			if (FMath::Abs(RelativeHit) < Extent[Axis] * .7) continue;
-			const double Side = FMath::Sign(RelativeHit);
-			FacePoint[Axis] += Side * Extent[Axis];
-			FVector LocalAxis = FVector::ZeroVector;
-			LocalAxis[Axis] = Side;
-			const FVector WorldAxis = FixedTransform.TransformVectorNoScale(LocalAxis);
-			MovingOffset -= WorldAxis * GetSupportDistance(MovingBounds, Rotation, WorldAxis);
+			if (!bDirectHit && Axis == 2) continue;
+			const bool bHitFace = bDirectHit && Axis == HitAxis;
+			const double Side = (bHitFace ? LocalNormal[Axis] : Point[Axis] - TargetCenter[Axis]) >= 0. ? 1. : -1.;
+			const double Edge = Side > 0. ? Target.Max[Axis] : Target.Min[Axis];
+			const double Distance = FMath::Abs(Point[Axis] - Edge);
+			const double Range = bDirectHit ? FMath::Min(EdgeSnapRange, Target.GetExtent()[Axis] * .45) : EdgeSnapRange;
+			if (!bHitFace && Distance > Range) continue;
+			if (!bDirectHit && (Side * (Point[Axis] - Edge) < -SurfaceClearance
+				|| FVector::DistSquared(Point, Target.GetClosestPointTo(Point)) > FMath::Square(EdgeSnapRange))) continue;
+
+			FVector FaceNormal = FVector::ZeroVector;
+			FaceNormal[Axis] = Side;
+			FVector Center = TargetCenter;
+			Center[Axis] = Edge + Side * (GetSupportDistance(MovingBounds, RelativeRotation, FaceNormal) + SurfaceClearance);
+			if (Axis != 2)
+			{
+				const double MovingHeight = GetSupportDistance(MovingBounds, RelativeRotation, FVector::UpVector);
+				const bool bAlignTop = bDirectHit && Point.Z > TargetCenter.Z;
+				Center.Z = bAlignTop ? Target.Max.Z - MovingHeight : Target.Min.Z + MovingHeight;
+			}
+			const FTransform Transform(Rotation, Frame.TransformPosition(Center) - Rotation.RotateVector(MovingBounds.GetCenter()));
+			const double BeyondCorner = !bDirectHit ? FMath::Abs(Point[1 - Axis] - Target.GetClosestPointTo(Point)[1 - Axis]) : 0.;
+			Faces.Add({Transform, bHitFace ? EdgeSnapRange + 1. : Distance + 2. * BeyondCorner});
 		}
-		return FixedTransform.TransformPosition(FacePoint) + MovingOffset;
 	}
 }
 
@@ -130,14 +144,35 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 	const auto* Movement = Character ? Character->GetCharacterMovement() : nullptr;
 	const FVector Up = Movement ? -Movement->GetGravityDirection() : Pawn.GetActorUpVector();
 	const auto* FixedMesh = Cast<UStaticMeshComponent>(Surface);
-	const bool bSnap = Structure && FixedMesh && FixedMesh->GetStaticMesh();
-	const FQuat Rotation = GetBuildRotation(Up, bSnap ? Structure : nullptr, QuarterTurns);
 	const FBox Bounds = Definition.GetBounds();
-	FVector Normal = Hit.ImpactNormal;
-	FVector Contact = Hit.ImpactPoint;
-	if (bSnap) Contact = SnapToFace(Bounds, Rotation, Hit, *FixedMesh, Normal);
+	TArray<FSnapFace> Faces;
+	if (Structure && FixedMesh)
+	{
+		AddSnapFaces(*FixedMesh, *Structure, Hit, Bounds, Up, QuarterTurns, Faces);
+	}
+	else
+	{
+		TArray<FOverlapResult> Nearby;
+		Pawn.GetWorld()->OverlapMultiByObjectType(Nearby, Hit.ImpactPoint, FQuat::Identity,
+			FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(EdgeSnapRange));
+		TSet<const UStaticMeshComponent*> Checked;
+		for (const FOverlapResult& Overlap : Nearby)
+		{
+			const auto* Neighbor = Cast<ANGBuiltStructure>(Overlap.GetActor());
+			const auto* Mesh = Cast<UStaticMeshComponent>(Overlap.GetComponent());
+			if (!Neighbor || !Mesh || Checked.Contains(Mesh)) continue;
+			Checked.Add(Mesh);
+			AddSnapFaces(*Mesh, *Neighbor, Hit, Bounds, Up, QuarterTurns, Faces);
+		}
+	}
+	Faces.StableSort([](const FSnapFace& A, const FSnapFace& B) { return A.Score < B.Score; });
+	for (const FSnapFace& Face : Faces)
+		if (IsClear(Pawn, Definition, Face.Transform)) return {Face.Transform, true, true};
+	if (Structure && !Faces.IsEmpty()) return {Faces[0].Transform, true, false};
 
-	const FVector Center = Contact + Normal * (GetSupportDistance(Bounds, Rotation, Normal) + SurfaceClearance);
+	const FQuat Rotation = GetBuildRotation(Up, nullptr, QuarterTurns);
+	const FVector Normal = Hit.ImpactNormal;
+	const FVector Center = Hit.ImpactPoint + Normal * (GetSupportDistance(Bounds, Rotation, Normal) + SurfaceClearance);
 	Result.Transform = FTransform(Rotation, Center - Rotation.RotateVector(Bounds.GetCenter()));
 	Result.bHasTarget = true;
 	Result.bCanPlace = IsClear(Pawn, Definition, Result.Transform);
