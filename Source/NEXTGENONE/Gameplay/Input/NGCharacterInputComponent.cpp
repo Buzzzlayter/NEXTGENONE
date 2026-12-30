@@ -1,5 +1,8 @@
 #include "Gameplay/Input/NGCharacterInputComponent.h"
 #include "GameplayTags/NGGameplayTags.h"
+#include "Gameplay/Building/NGBuildComponent.h"
+#include "Gameplay/Building/NGBuildTags.h"
+#include "Gameplay/Character/NextgenoneCharacter.h"
 
 #include "Input/PlayerInputSubsystem.h"
 #include "NGGameUserSettings.h"
@@ -24,6 +27,7 @@ void UNGCharacterInputComponent::BindInputPolicy()
 void UNGCharacterInputComponent::UnbindInputPolicy()
 {
 	CancelPendingDash();
+	CancelBuildPlacement();
 	if (UPlayerInputSubsystem* Input = LocalInput.Get())
 	{
 		Input->OnGameplayInputBlockedChanged.RemoveDynamic(this, &ThisClass::GameplayBlocked);
@@ -36,6 +40,7 @@ void UNGCharacterInputComponent::GameplayBlocked(bool bBlocked)
 	if (bBlocked)
 	{
 		CancelPendingDash();
+		CancelBuildPlacement();
 	}
 	SetGameplayInputBlocked(bBlocked);
 	if (bBlocked)
@@ -101,6 +106,16 @@ void UNGCharacterInputComponent::HandleNativeInput_Implementation(FGameplayTag T
 
 void UNGCharacterInputComponent::DispatchAbilityPress(UNGAbilitySystemComponent& ASC, FGameplayTag Tag)
 {
+	if (Tag == TAG_InputPrimary)
+	{
+		const auto* Character = Cast<ANextgenoneCharacter>(GetOwner());
+		if (Character && Character->Building->IsBuilding())
+		{
+			ASC.TryActivateAbilityByInputTag(TAG_NGBuildInputPlace);
+			GetWorld()->GetTimerManager().SetTimer(BuildRepeatTimer, this, &ThisClass::RepeatBuildPlacement, .15f, true, .35f);
+			return;
+		}
+	}
 	const auto* Settings = UNGGameUserSettings::Get();
 	UWorld* World = GetWorld();
 	const float Delay = Settings ? FMath::Clamp(Settings->GetDashDirectionRegistrationDelay(), 0.f, .5f) : 0.f;
@@ -115,6 +130,24 @@ void UNGCharacterInputComponent::DispatchAbilityPress(UNGAbilitySystemComponent&
 	{
 		Timers.SetTimer(DashInputTimer, this, &ThisClass::DispatchDash, Delay, false);
 	}
+}
+
+void UNGCharacterInputComponent::RepeatBuildPlacement()
+{
+	const auto* Character = Cast<ANextgenoneCharacter>(GetOwner());
+	auto* ASC = GetInputASC();
+	if (!Character || !Character->Building->IsBuilding() || !CanProcessInput() || !IsAbilityInputHeld(TAG_InputPrimary)
+		|| !ASC || ASC->GetAvatarActor() != Character)
+	{
+		CancelBuildPlacement();
+		return;
+	}
+	if (Character->Building->HasValidPlacement()) ASC->TryActivateAbilityByInputTag(TAG_NGBuildInputPlace);
+}
+
+void UNGCharacterInputComponent::CancelBuildPlacement()
+{
+	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(BuildRepeatTimer);
 }
 
 void UNGCharacterInputComponent::DispatchDash()

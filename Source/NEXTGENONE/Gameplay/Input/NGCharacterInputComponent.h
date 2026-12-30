@@ -23,7 +23,10 @@ private:
 	TWeakObjectPtr<UPlayerInputSubsystem> LocalInput;
 	TSet<FGameplayTag> ActivatedNativeActions;
 	FTimerHandle DashInputTimer;
+	FTimerHandle BuildRepeatTimer;
 	void DispatchDash();
 	void CancelPendingDash();
+	void RepeatBuildPlacement();
+	void CancelBuildPlacement();
 	UFUNCTION() void GameplayBlocked(bool bBlocked);
 };

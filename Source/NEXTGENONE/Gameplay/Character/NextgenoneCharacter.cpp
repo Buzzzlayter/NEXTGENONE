@@ -2,6 +2,7 @@
 #include "GameplayTags/NGGameplayTags.h"
 #include "Gameplay/Input/NGCharacterInputComponent.h"
 #include "Gameplay/StateMachine/NGCharacterStateMachineComponent.h"
+#include "Gameplay/Building/NGBuildComponent.h"
 #include "Gameplay/Player/NextgenonePlayerState.h"
 #include "AbilitySystem/NGAbilitySystem.h"
 #include "Character/NGCharacterVitalsDefinition.h"
@@ -34,6 +35,7 @@ ANextgenoneCharacter::ANextgenoneCharacter(const FObjectInitializer& Init) : Sup
 	HitReaction = CreateDefaultSubobject<UNGHitReactionComponent>(TEXT("HitReaction"));
 	GameplayInput = CreateDefaultSubobject<UNGCharacterInputComponent>(TEXT("GameplayInput"));
 	CharacterStateMachine = CreateDefaultSubobject<UNGCharacterStateMachineComponent>(TEXT("CharacterStateMachine"));
+	Building = CreateDefaultSubobject<UNGBuildComponent>(TEXT("Building"));
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 }
 UAbilitySystemComponent* ANextgenoneCharacter::GetAbilitySystemComponent() const
@@ -140,6 +142,7 @@ void ANextgenoneCharacter::TryInitializeGameplay()
 	Interaction->BindAbilitySystem(ASC);
 	PS->Inventory->GrantStarterInventory();
 	Combat->BindInventory(PS->Inventory);
+	Building->BindInventory(PS->Inventory);
 	HealthHandle = ASC->GetGameplayAttributeValueChangeDelegate(UNGHealthSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HealthChanged);
 	MaxHealthHandle = ASC->GetGameplayAttributeValueChangeDelegate(UNGHealthSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HealthChanged);
 	ShieldHandle = ASC->GetGameplayAttributeValueChangeDelegate(UNGHealthSet::GetShieldAttribute()).AddUObject(this, &ThisClass::ShieldChanged);
@@ -192,6 +195,7 @@ void ANextgenoneCharacter::ReleaseGameplayResources()
 	Equipment->BindContext(nullptr, nullptr, nullptr);
 	CharacterStateMachine->SuspendResources();
 	Combat->BindInventory(nullptr);
+	Building->BindInventory(nullptr);
 	Combat->BindAbilitySystem(nullptr);
 	Interaction->BindAbilitySystem(nullptr);
 	if (auto* Movement = Cast<UNGCharacterMovementComponent>(GetCharacterMovement())) Movement->SetJetpackContext({}, 0);
@@ -250,8 +254,9 @@ void ANextgenoneCharacter::ApplyCombatPresentation()
 {
 	const auto WeaponState = Combat->GetEquipment();
 	const auto* Def = WeaponState.Definition.Get();
-	const bool bArmed = !IsDead() && !CharacterStateMachine->HasResourceFailure() && WeaponState.bEquipped && Def;
-	const auto DesiredOverlay = bArmed ? Def->Overlay : EALSOverlayState::Masculine;
+	const bool bBuilding = !IsDead() && Building->IsBuilding();
+	const bool bArmed = !bBuilding && !IsDead() && !CharacterStateMachine->HasResourceFailure() && WeaponState.bEquipped && Def;
+	const auto DesiredOverlay = bBuilding ? EALSOverlayState::Box : (bArmed ? Def->Overlay : EALSOverlayState::Masculine);
 	if (GetOverlayState() != DesiredOverlay)
 	{
 		SetOverlayState(DesiredOverlay);
