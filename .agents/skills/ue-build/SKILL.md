@@ -11,6 +11,8 @@ file; run them from the **project root** with Windows PowerShell.
 
 ## Decide the path first: is the editor running?
 
+Use `python ng.py status` and confirm the exact project, checkout, PIE status and authorization. Prefer `python ng.py build` or `python ng.py live` for guarded invocation. Do not interrupt a user session or compile while their PIE is active.
+
 ```powershell
 [bool](Get-Process UnrealEditor -ErrorAction SilentlyContinue)
 ```
@@ -19,13 +21,12 @@ file; run them from the **project root** with Windows PowerShell.
   every compiler error/warning. This is the source of truth.
 - **Editor OPEN → Live Coding.** UBT refuses to build while Live Coding is active
   (`Unable to build while Live Coding is active`), so hot-patch instead and read the result
-  from the log. Closing the editor also kills the MCP connection — keep it open unless you
-  deliberately want a full offline build.
+  from the log. Closing the editor also kills the MCP connection — do not close it yourself; coordinate an offline build window if required.
 
 ## Path A — full offline build (editor closed)
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .Codex/skills/ue-build/Verify-Build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/ue-build/Verify-Build.ps1
 ```
 Flags: `-Game` (game target instead of editor), `-Config Debug|DebugGame|Development|Shipping`.
 
@@ -33,17 +34,17 @@ Reads back: a compact `RESULT` plus `Errors`/`Warnings` lines in MSVC form
 `File.cpp(42): error C2065: ...`. Full UBT output is saved to `Saved/Logs/AgentBuild.log`.
 
 **Exit codes (branch on these):**
-- `0` — PASS. Code compiles. (A link-only lock with the editor open also returns 0: the
+- `0` with `RESULT: PASS` — full build succeeds. `LINK BLOCKED` can also return exit 0; that is **not** a linked build or gameplay verification.
   compile succeeded, only the DLL write was blocked.)
 - `3` — BLOCKED: Live Coding is active / editor open, **nothing was compiled**. Not a code
-  error — either close the editor and re-run, or use Path B.
+  error — use Path B if eligible or agree on a closed-editor window.
 - anything else — real build failure; read the `Errors` it printed.
 
 ## Path B — Live Coding hot-compile (editor open)
 
 1. Trigger the compile (best-effort GUI automation — see caveat):
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .Codex/skills/ue-build/Trigger-LiveCoding.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/ue-build/Trigger-LiveCoding.ps1
    ```
    This activates the editor window and sends **Ctrl+Alt+F11**. If the user prefers, they can
    press Ctrl+Alt+F11 themselves — the result-reading below is identical.

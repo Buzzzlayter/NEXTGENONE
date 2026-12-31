@@ -39,6 +39,8 @@ raises `Log category 'LogsToolset' not found`. **Always pass `category` explicit
 
 ## Find categories / change verbosity
 
+Reads are preferred. Changing verbosity modifies the running editor; only do it within the authorized task, restore original settings afterward, and do not interfere with a user session.
+
 ```json
 // list categories whose name contains a substring
 GetLogCategories { "filter": "Live" }     // -> ["LogLiveCoding", ...]
