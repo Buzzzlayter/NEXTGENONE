@@ -359,6 +359,7 @@ void UUILevelMapWidget::NativeDestruct()
 		Observer->OnMarkerHidden.RemoveAll(this);
 	}
 	MarkerObserver.Reset();
+	if (MapImage) MapImage->SetBrushResourceObject(nullptr);
 	if (bSpawnedTransientCapture)
 	{
 		if (AUIMapCapture* TransientCapture = MapSource.Get())

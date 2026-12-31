@@ -61,7 +61,31 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "0.5", ClampMax = "1.0"))
 	float RecaptureUpDotThreshold = 0.985f;
 
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 private:
+	struct FCapturedProjection
+	{
+		FVector CamLocation = FVector::ZeroVector;
+		FVector CamRight = FVector::RightVector;
+		FVector CamUp = FVector::ForwardVector;
+		FVector CamForward = FVector::DownVector;
+		FVector Focus = FVector::ZeroVector;
+		float OrthoWidth = 22000.f;
+		bool bValid = false;
+	};
+
+	struct FMapCaptureBufferState
+	{
+		bool bPending = false;
+		uint64 PendingCaptureFrame = 0;
+		FCapturedProjection DisplayedProj;
+		FCapturedProjection PendingProj;
+	};
+
+	FMapCaptureBufferState State;
+
 	void CaptureNow();
 	float GetEffectiveCaptureDistance() const;
 
@@ -73,6 +97,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> MapRenderTarget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> BackBuffer;
 
 	FVector LastCaptureFocus = FVector::ZeroVector;
 	FVector LastCaptureUp = FVector::UpVector;

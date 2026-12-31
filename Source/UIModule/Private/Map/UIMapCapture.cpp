@@ -9,6 +9,11 @@
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Misc/App.h"
 
+namespace
+{
+	constexpr uint64 SwapFrameDelay = 2;
+}
+
 AUIMapCapture::AUIMapCapture()
 {
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
@@ -30,6 +35,15 @@ AUIMapCapture::AUIMapCapture()
 	Capture->ShowFlags.SetBloom(false);
 	Capture->ShowFlags.SetFog(false);
 	Capture->ShowFlags.SetVolumetricFog(false);
+}
+
+void AUIMapCapture::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	State = {};
+	bHasCapturedOnce = false;
+	MapRenderTarget = nullptr;
+	BackBuffer = nullptr;
+	Super::EndPlay(EndPlayReason);
 }
 
 float AUIMapCapture::GetEffectiveCaptureDistance() const
@@ -55,21 +69,42 @@ void AUIMapCapture::ExpandMapBounds(float DeltaOrthoWidth)
 
 float AUIMapCapture::GetMapBounds() const
 {
+	if (State.DisplayedProj.bValid)
+	{
+		return State.DisplayedProj.OrthoWidth;
+	}
 	return Capture ? Capture->OrthoWidth : MapBoundsWidth;
 }
 
 FVector AUIMapCapture::GetCameraRightVector() const
 {
+	if (State.DisplayedProj.bValid)
+	{
+		return State.DisplayedProj.CamRight;
+	}
 	return Capture ? Capture->GetRightVector() : FVector::RightVector;
 }
 
 FVector AUIMapCapture::GetCameraUpVector() const
 {
+	if (State.DisplayedProj.bValid)
+	{
+		return State.DisplayedProj.CamUp;
+	}
 	return Capture ? Capture->GetUpVector() : FVector::ForwardVector;
 }
 
 FVector2D AUIMapCapture::WorldToMapUV(const FVector& Position) const
 {
+	if (State.DisplayedProj.bValid)
+	{
+		const FCapturedProjection& Proj = State.DisplayedProj;
+		const double Width = Proj.OrthoWidth;
+		if (Width <= KINDA_SMALL_NUMBER) return FVector2D(0.5, 0.5);
+		const FVector Offset = Position - Proj.CamLocation;
+		return FVector2D(0.5 + (Offset | Proj.CamRight) / Width,
+			0.5 - (Offset | Proj.CamUp) / Width);
+	}
 	if (!Capture) return FVector2D(0.5, 0.5);
 	const FVector Offset = Position - Capture->GetComponentLocation();
 	const double Width = Capture->OrthoWidth;
@@ -80,17 +115,45 @@ FVector2D AUIMapCapture::WorldToMapUV(const FVector& Position) const
 
 FVector AUIMapCapture::MapUVToWorld(const FVector2D& MapUV) const
 {
-	if (!Capture) return FVector::ZeroVector;
-	const double Width = Capture->OrthoWidth;
-	const FVector RayOrigin = Capture->GetComponentLocation()
-		+ Capture->GetRightVector() * ((MapUV.X - 0.5) * Width)
-		+ Capture->GetUpVector() * ((0.5 - MapUV.Y) * Width);
+	FVector CamLoc = FVector::ZeroVector;
+	FVector CamRight = FVector::RightVector;
+	FVector CamUp = FVector::ForwardVector;
+	FVector CamForward = FVector::DownVector;
+	FVector Focus = LastCaptureFocus;
+	double Width = 0.0;
+
+	if (State.DisplayedProj.bValid)
+	{
+		const FCapturedProjection& Proj = State.DisplayedProj;
+		CamLoc = Proj.CamLocation;
+		CamRight = Proj.CamRight;
+		CamUp = Proj.CamUp;
+		CamForward = Proj.CamForward;
+		Focus = Proj.Focus;
+		Width = Proj.OrthoWidth;
+	}
+	else if (Capture)
+	{
+		CamLoc = Capture->GetComponentLocation();
+		CamRight = Capture->GetRightVector();
+		CamUp = Capture->GetUpVector();
+		CamForward = Capture->GetForwardVector();
+		Width = Capture->OrthoWidth;
+	}
+	else
+	{
+		return FVector::ZeroVector;
+	}
+
+	const FVector RayOrigin = CamLoc
+		+ CamRight * ((MapUV.X - 0.5) * Width)
+		+ CamUp * ((0.5 - MapUV.Y) * Width);
 
 	if (const UWorld* World = GetWorld())
 	{
 		FHitResult Hit;
 		const float TraceDistance = FMath::Max(GetEffectiveCaptureDistance() * 3.f, 100000.f);
-		const FVector RayEnd = RayOrigin + Capture->GetForwardVector() * TraceDistance;
+		const FVector RayEnd = RayOrigin + CamForward * TraceDistance;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(UIMapUVTrace), false);
 		if (World->LineTraceSingleByChannel(Hit, RayOrigin, RayEnd, ECC_Visibility, Params))
 		{
@@ -100,9 +163,8 @@ FVector AUIMapCapture::MapUVToWorld(const FVector2D& MapUV) const
 
 	if (bFollowLocalPlayer && bHasCapturedOnce)
 	{
-		const FVector Forward = Capture->GetForwardVector();
-		const double Depth = (LastCaptureFocus - RayOrigin) | Forward;
-		return RayOrigin + Forward * Depth;
+		const double Depth = (Focus - RayOrigin) | CamForward;
+		return RayOrigin + CamForward * Depth;
 	}
 	return RayOrigin;
 }
@@ -119,26 +181,50 @@ void AUIMapCapture::CaptureNow()
 	}
 
 	const int32 Resolution = FMath::Clamp(MapResolution, 128, 4096);
-	if (!MapRenderTarget)
+	const bool bFirstCapture = !bHasCapturedOnce || !State.DisplayedProj.bValid;
+	auto& Buffer = bFirstCapture ? MapRenderTarget : BackBuffer;
+	if (!IsValid(Buffer.Get()) || Buffer->SizeX != Resolution)
 	{
-		MapRenderTarget = UKismetRenderingLibrary::CreateRenderTarget2D(this, Resolution, Resolution, RTF_RGBA8_SRGB);
-		if (!MapRenderTarget) return;
-		MapRenderTarget->SetFlags(RF_Transient);
+		Buffer = UKismetRenderingLibrary::CreateRenderTarget2D(this, Resolution, Resolution, RTF_RGBA8_SRGB);
+		if (Buffer) Buffer->SetFlags(RF_Transient);
 	}
+	UTextureRenderTarget2D* DestTarget = Buffer.Get();
+	if (!DestTarget) return;
 
-	TGuardValue<TObjectPtr<UTextureRenderTarget2D>> CaptureTarget(Capture->TextureTarget, MapRenderTarget);
+	TGuardValue<TObjectPtr<UTextureRenderTarget2D>> CaptureTarget(Capture->TextureTarget, DestTarget);
 	const float FarPlane = FMath::Max(static_cast<float>(UE_FLOAT_HUGE_DISTANCE / 4.0), GetEffectiveCaptureDistance() * 2.5f);
 	TGuardValue<float> CaptureDepth(Capture->MaxViewDistanceOverride, FMath::Max(Capture->MaxViewDistanceOverride, FarPlane));
 	TGuardValue<FEngineShowFlags> CaptureFlags(Capture->ShowFlags, Capture->ShowFlags);
 	Capture->ShowFlags.SetAtmosphere(false);
 	Capture->CaptureScene();
-	bHasCapturedOnce = true;
-	++CaptureSerial;
+
+	FCapturedProjection Snapshot;
+	Snapshot.CamLocation = Capture->GetComponentLocation();
+	Snapshot.CamRight = Capture->GetRightVector();
+	Snapshot.CamUp = Capture->GetUpVector();
+	Snapshot.CamForward = Capture->GetForwardVector();
+	Snapshot.Focus = LastCaptureFocus;
+	Snapshot.OrthoWidth = Capture->OrthoWidth;
+	Snapshot.bValid = true;
+
+	if (bFirstCapture)
+	{
+		State.DisplayedProj = Snapshot;
+		State.bPending = false;
+		bHasCapturedOnce = true;
+		++CaptureSerial;
+	}
+	else
+	{
+		State.bPending = true;
+		State.PendingProj = Snapshot;
+		State.PendingCaptureFrame = GFrameCounter;
+	}
 }
 
 UTextureRenderTarget2D* AUIMapCapture::GetOrCaptureMap()
 {
-	if (!bHasCapturedOnce || !MapRenderTarget)
+	if (!bHasCapturedOnce || !IsValid(MapRenderTarget.Get()))
 	{
 		if (Capture) Capture->OrthoWidth = MapBoundsWidth;
 		CaptureNow();
@@ -149,6 +235,19 @@ UTextureRenderTarget2D* AUIMapCapture::GetOrCaptureMap()
 bool AUIMapCapture::UpdateForPawn(const APawn* Pawn, const FVector& WorldPanOffset, bool bForceRecapture)
 {
 	if (!bFollowLocalPlayer || !Pawn || !Capture) return false;
+
+	if (State.bPending)
+	{
+		if (GFrameCounter >= State.PendingCaptureFrame + SwapFrameDelay)
+		{
+			Swap(MapRenderTarget, BackBuffer);
+			State.DisplayedProj = State.PendingProj;
+			State.bPending = false;
+			++CaptureSerial;
+			return true;
+		}
+		return false;
+	}
 
 	const FVector Focus = Pawn->GetActorLocation() + WorldPanOffset;
 	const FVector SurfaceUp = Pawn->GetActorUpVector().GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
@@ -205,6 +304,7 @@ bool AUIMapCapture::UpdateForPawn(const APawn* Pawn, const FVector& WorldPanOffs
 	LastCaptureUp = Up;
 	LastCapturedBoundsWidth = MapBoundsWidth;
 
+	const bool bWasFirst = !bHasCapturedOnce || !State.DisplayedProj.bValid;
 	CaptureNow();
-	return true;
+	return bWasFirst;
 }
