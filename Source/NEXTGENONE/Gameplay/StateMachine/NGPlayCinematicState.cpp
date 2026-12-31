@@ -121,7 +121,11 @@ void UNGPlayCinematicState::Enter()
 	const uint64 StartedRun = RunSerial;
 	World->GetTimerManager().SetTimer(PlaybackTimeout, FTimerDelegate::CreateWeakLambda(this, [this, StartedRun]()
 	{
-		if (bRunning && RunSerial == StartedRun) RequestResult(FailedEvent);
+		if (bRunning && RunSerial == StartedRun)
+		{
+			bStoppedPending = false;
+			RequestResult(FailedEvent);
+		}
 	}), DurationSeconds + 5.f, false);
 	PC->SetViewTarget(CinematicCamera);
 	SequencePlayer->Play();
@@ -177,7 +181,20 @@ void UNGPlayCinematicState::RequestResult(FName Event)
 	CompletionTimer = World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, CompletedRun]()
 	{
 		if (RunSerial != CompletedRun || !bRunning || !GetParentFSM() || GetParentFSM()->GetActiveState() != this) return;
-		const FName Result = PendingResult;
+		FName Result = PendingResult;
+		if (Result != FailedEvent)
+		{
+			const auto* PC = PlaybackController.Get();
+			const auto* Machine = CharacterState.Get();
+			if (!IsValid(PC) || PC->GetWorld() != PlaybackWorld.Get()
+				|| PC->GetLocalPlayer() != PlaybackLocalPlayer.Get() || !PlaybackLocalPlayer.IsValid()
+				|| PC->GetPawn() != PlaybackPawn.Get() || !PlaybackPawn.IsValid()
+				|| !IsValid(Machine) || !Machine->IsGameplayReady(TAG_NGAlive))
+			{
+				Result = FailedEvent;
+				bAvatarInvalidated = true;
+			}
+		}
 		bRunning = false;
 		ReleasePlayback();
 		TriggerTransitionEvent(Result);
