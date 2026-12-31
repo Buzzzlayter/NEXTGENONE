@@ -12,6 +12,7 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "MovieSceneSequencePlaybackSettings.h"
+#include "Misc/QualifiedFrameTime.h"
 
 namespace
 {
@@ -232,7 +233,8 @@ void UNGPlayCinematicState::ResetRun()
 {
 	++RunSerial;
 	bRunning = false;
-	if (UWorld* World = PlaybackWorld.Get()) World->GetTimerManager().ClearTimer(CompletionTimer);
+	if (UWorld* World = PlaybackWorld.Get(); IsValid(World) && !World->bIsTearingDown)
+		World->GetTimerManager().ClearTimer(CompletionTimer);
 	CompletionTimer.Invalidate();
 	ReleasePlayback();
 	bAvatarInvalidated = false;
