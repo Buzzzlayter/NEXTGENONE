@@ -30,7 +30,7 @@ private:
 	FSimpleDelegate ClickAction;
 };
 
-UCLASS()
+UCLASS(Blueprintable)
 class NEXTGENONE_API UNGBuildPanel : public UUserWidget
 {
 	GENERATED_BODY()
@@ -44,9 +44,22 @@ public:
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual void NativeDestruct() override;
+
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> BlueprintText;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> PlacementText;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> BrushText;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UUIInputHintsWidget> ControlsHints;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UUIInputHintsWidget> CatalogHints;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> NoResults;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UWidgetSwitcher> Views;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UEditableTextBox> Search;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UComboBoxString> Categories;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UScrollBox> Entries;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UButton> CloseButton;
 
 private:
 	void BuildCatalog();
@@ -56,17 +69,7 @@ private:
 	UFUNCTION() void CategoryChanged(FString Category, ESelectInfo::Type Selection);
 	UFUNCTION() void CloseClicked();
 
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> BlueprintText;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> PlacementText;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> BrushText;
-	UPROPERTY(Transient) TObjectPtr<UUIInputHintsWidget> ControlsHints;
-	UPROPERTY(Transient) TObjectPtr<UUIInputHintsWidget> CatalogHints;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> NoResults;
 	UPROPERTY(Transient) TObjectPtr<UCanvasPanelSlot> PanelSlot;
-	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> Views;
-	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> Search;
-	UPROPERTY(Transient) TObjectPtr<UComboBoxString> Categories;
-	UPROPERTY(Transient) TObjectPtr<UScrollBox> Entries;
 	UPROPERTY(Transient) TArray<TObjectPtr<UNGBuildDefinition>> Catalog;
 
 	TWeakObjectPtr<UNGBuildComponent> CatalogSource;
@@ -81,7 +84,7 @@ private:
 	FGuid CatalogPolicy;
 };
 
-UCLASS(EditInlineNew, DisplayName="Construction Panel")
+UCLASS(Blueprintable, EditInlineNew, DisplayName="Construction Panel")
 class NEXTGENONE_API UNGBuildHUD : public UUIWidgetMounterComponent
 {
 	GENERATED_BODY()

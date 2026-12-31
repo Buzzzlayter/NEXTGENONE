@@ -72,6 +72,14 @@ TSharedRef<SWidget> UNGBuildPanel::RebuildWidget()
 	return Super::RebuildWidget();
 }
 
+void UNGBuildPanel::NativeConstruct()
+{
+	Super::NativeConstruct();
+	if (CloseButton) CloseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::CloseClicked);
+	if (Search) Search->OnTextChanged.AddUniqueDynamic(this, &ThisClass::SearchChanged);
+	if (Categories) Categories->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::CategoryChanged);
+}
+
 void UNGBuildPanel::SetHintDefinitions(const TArray<FUIInputHintEntry>& InBuildHints, const TArray<FUIInputHintEntry>& InCatalogHints,
 	TSubclassOf<UUIKeyHintWidget> InHintWidgetClass)
 {
@@ -166,15 +174,18 @@ void UNGBuildPanel::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	if (CatalogPolicy.IsValid()) return;
 	const auto* Builder = Pawn->Building.Get();
 	const auto* Definition = Builder->GetSelectedBlueprint();
-	BlueprintText->SetText(Definition ? Definition->DisplayName : LOCTEXT("NoBlueprint", "No blueprints in inventory"));
+	if (BlueprintText) BlueprintText->SetText(Definition ? Definition->DisplayName : LOCTEXT("NoBlueprint", "No blueprints in inventory"));
 	const bool bCanPlace = Builder->HasValidPlacement();
-	PlacementText->SetColorAndOpacity(FSlateColor(bCanPlace ? FLinearColor(.35f, .9f, .85f) : FLinearColor(1.f, .65f, .42f)));
-	PlacementText->SetText(!Definition ? FText::GetEmpty() : bCanPlace
-		? LOCTEXT("Ready", "Ready to place") : LOCTEXT("Blocked", "Placement unavailable"));
+	if (PlacementText)
+	{
+		PlacementText->SetColorAndOpacity(FSlateColor(bCanPlace ? FLinearColor(.35f, .9f, .85f) : FLinearColor(1.f, .65f, .42f)));
+		PlacementText->SetText(!Definition ? FText::GetEmpty() : bCanPlace
+			? LOCTEXT("Ready", "Ready to place") : LOCTEXT("Blocked", "Placement unavailable"));
+	}
 	const FIntVector4 Brush(Builder->GetRotationDegrees(), Builder->GetRotationStep(), Builder->GetDepthSteps() * 10,
 		FMath::RoundToInt(Builder->GetStability() * 100.f));
 	const FIntPoint Snap(Builder->GetCandidateIndex(), Builder->IsSnappingEnabled() ? Builder->GetCandidateCount() : -1);
-	if (LastBrush != Brush || LastSnap != Snap)
+	if (BrushText && (LastBrush != Brush || LastSnap != Snap))
 	{
 		LastBrush = Brush;
 		LastSnap = Snap;
@@ -205,12 +216,12 @@ void UNGBuildPanel::BuildCatalog()
 	auto* TitleSlot = Header->AddChildToHorizontalBox(Title);
 	TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	TitleSlot->SetVerticalAlignment(VAlign_Center);
-	auto* Close = WidgetTree->ConstructWidget<UButton>();
+	CloseButton = WidgetTree->ConstructWidget<UButton>();
 	auto* CloseLabel = WidgetTree->ConstructWidget<UTextBlock>();
 	CloseLabel->SetText(LOCTEXT("Close", "Close"));
-	Close->SetContent(CloseLabel);
-	Close->OnClicked.AddUniqueDynamic(this, &ThisClass::CloseClicked);
-	Header->AddChildToHorizontalBox(Close);
+	CloseButton->SetContent(CloseLabel);
+	CloseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::CloseClicked);
+	Header->AddChildToHorizontalBox(CloseButton);
 
 	auto* Filters = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Body->AddChildToVerticalBox(Filters)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
@@ -242,9 +253,12 @@ void UNGBuildPanel::OpenCatalog()
 	CatalogSource = Pawn->Building;
 	CatalogInput = Input;
 	Views->SetActiveWidgetIndex(1);
-	PanelSlot->SetAlignment(FVector2D(.5f, .5f));
-	PanelSlot->SetPosition(FVector2D::ZeroVector);
-	Search->SetText(FText::GetEmpty());
+	if (PanelSlot)
+	{
+		PanelSlot->SetAlignment(FVector2D(.5f, .5f));
+		PanelSlot->SetPosition(FVector2D::ZeroVector);
+	}
+	if (Search) Search->SetText(FText::GetEmpty());
 	RefreshCatalog();
 
 	FPlayerInputPolicy Policy;
@@ -283,9 +297,12 @@ void UNGBuildPanel::CloseCatalog()
 	Catalog.Reset();
 	if (!Views) return;
 	Views->SetActiveWidgetIndex(0);
-	PanelSlot->SetAlignment(FVector2D(.5f, 0.f));
-	PanelSlot->SetPosition(FVector2D(0.f, 42.f));
-	Entries->ClearChildren();
+	if (PanelSlot)
+	{
+		PanelSlot->SetAlignment(FVector2D(.5f, 0.f));
+		PanelSlot->SetPosition(FVector2D(0.f, 42.f));
+	}
+	if (Entries) Entries->ClearChildren();
 }
 
 void UNGBuildPanel::RefreshCatalog()
