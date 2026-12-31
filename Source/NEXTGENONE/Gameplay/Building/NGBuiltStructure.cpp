@@ -37,8 +37,10 @@ void ANGBuiltStructure::RebuildMeshes()
 
 	for (const FNGBuildPart& Part : Definition->Parts)
 	{
+		auto* StaticMesh = Part.ResolveMesh();
+		if (!StaticMesh) continue;
 		auto* Mesh = NewObject<UStaticMeshComponent>(this);
-		Mesh->SetStaticMesh(Part.Mesh);
+		Mesh->SetStaticMesh(StaticMesh);
 		Mesh->SetupAttachment(GetRootComponent());
 		Mesh->SetRelativeTransform(Part.Transform);
 		Mesh->SetCollisionProfileName(TEXT("BlockAll"));

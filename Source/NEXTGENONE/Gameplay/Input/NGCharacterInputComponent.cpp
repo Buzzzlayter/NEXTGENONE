@@ -60,6 +60,11 @@ void UNGCharacterInputComponent::HandleNativeInput_Implementation(FGameplayTag T
 	if (Phase == ETriggerEvent::Triggered) ActivatedNativeActions.Add(Tag);
 	if (bReleased) ActivatedNativeActions.Remove(Tag);
 	if (!Pawn) return;
+	if (Tag == TAG_NGBuildInputCatalog)
+	{
+		if (bStarted) OnBuildCatalogRequested.Broadcast();
+		return;
+	}
 	if (Tag == TAG_InputMove && Phase != ETriggerEvent::Started)
 	{
 		if (Value.GetValueType() != EInputActionValueType::Axis2D) return;

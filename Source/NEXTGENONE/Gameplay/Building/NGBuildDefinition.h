@@ -5,6 +5,7 @@
 #include "NGBuildDefinition.generated.h"
 
 class UStaticMesh;
+class UTexture2D;
 
 USTRUCT(BlueprintType)
 struct FNGBuildPart
@@ -15,7 +16,12 @@ struct FNGBuildPart
 	TObjectPtr<UStaticMesh> Mesh;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Building")
+	TSoftObjectPtr<UStaticMesh> StreamedMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Building")
 	FTransform Transform;
+
+	UStaticMesh* ResolveMesh() const;
 };
 
 UCLASS(BlueprintType)
@@ -29,6 +35,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building")
 	FText Category;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building")
+	TSoftObjectPtr<UTexture2D> Icon;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building")
 	TArray<FNGBuildPart> Parts;

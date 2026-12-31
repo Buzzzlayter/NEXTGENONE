@@ -264,8 +264,10 @@ void UNGBuildComponent::UpdatePreview()
 		PreviewRoot->RegisterComponent();
 		for (const FNGBuildPart& Part : Blueprint->Parts)
 		{
+			auto* StaticMesh = Part.ResolveMesh();
+			if (!StaticMesh) continue;
 			auto* Mesh = NewObject<UStaticMeshComponent>(GetOwner());
-			Mesh->SetStaticMesh(Part.Mesh);
+			Mesh->SetStaticMesh(StaticMesh);
 			Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Mesh->SetGenerateOverlapEvents(false);
 			Mesh->SetCastShadow(false);

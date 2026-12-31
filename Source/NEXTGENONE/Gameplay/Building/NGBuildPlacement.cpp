@@ -44,8 +44,10 @@ namespace
 		FCollisionQueryParams Query(SCENE_QUERY_STAT(BuildOverlap), false);
 		for (const FNGBuildPart& Part : Definition.Parts)
 		{
+			const auto* Mesh = Part.ResolveMesh();
+			if (!Mesh) return false;
 			const FTransform PartWorld = Part.Transform * Transform;
-			const FBox Bounds = Part.Mesh->GetBoundingBox();
+			const FBox Bounds = Mesh->GetBoundingBox();
 			const FVector Extent = Bounds.GetExtent() * PartWorld.GetScale3D().GetAbs();
 			const FVector InsetExtent = (Extent - FVector(SurfaceClearance)).ComponentMax(FVector(0.1));
 			if (Pawn.GetWorld()->OverlapAnyTestByObjectType(PartWorld.TransformPosition(Bounds.GetCenter()),
@@ -145,6 +147,7 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 	const FVector Up = Movement ? -Movement->GetGravityDirection() : Pawn.GetActorUpVector();
 	const auto* FixedMesh = Cast<UStaticMeshComponent>(Surface);
 	const FBox Bounds = Definition.GetBounds();
+	if (!Bounds.IsValid) return Result;
 	TArray<FSnapFace> Faces;
 	if (Structure && FixedMesh)
 	{

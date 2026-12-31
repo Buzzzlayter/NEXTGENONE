@@ -12,6 +12,7 @@ class NEXTGENONE_API UNGCharacterInputComponent : public UNGGameplayInputCompone
 {
 	GENERATED_BODY()
 public:
+	FSimpleMulticastDelegate OnBuildCatalogRequested;
 	UPROPERTY(EditAnywhere, Category="Input|Camera", meta=(ClampMin="0")) float StickYawDegreesPerSecond = 180.f;
 	UPROPERTY(EditAnywhere, Category="Input|Camera", meta=(ClampMin="0")) float StickPitchDegreesPerSecond = 120.f;
 protected:
