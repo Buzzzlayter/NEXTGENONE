@@ -35,7 +35,6 @@ Reads back: a compact `RESULT` plus `Errors`/`Warnings` lines in MSVC form
 
 **Exit codes (branch on these):**
 - `0` with `RESULT: PASS` — full build succeeds. `LINK BLOCKED` can also return exit 0; that is **not** a linked build or gameplay verification.
-  compile succeeded, only the DLL write was blocked.)
 - `3` — BLOCKED: Live Coding is active / editor open, **nothing was compiled**. Not a code
   error — use Path B if eligible or agree on a closed-editor window.
 - anything else — real build failure; read the `Errors` it printed.
