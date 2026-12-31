@@ -1,4 +1,5 @@
 #include "Gameplay/Player/NextgenonePlayerController.h"
+#include "Map/UIMarkerSubsystem.h"
 #include "Character/ALSBaseCharacter.h"
 #include "Character/ALSCharacterMovementComponent.h"
 #include "NGGameUserSettings.h"
@@ -36,6 +37,8 @@ void ANextgenonePlayerController::BeginPlay()
     Super::BeginPlay();
     if (IsLocalController())
     {
+        if (auto* Markers = GetWorld()->GetSubsystem<UUIMarkerSubsystem>())
+            Markers->ExtendMap.BindStatic(&ANextgenonePlayerController::ExtendMap);
         if (auto* Settings = UNGGameUserSettings::Get())
         {
             Settings->RunStartupBenchmark();

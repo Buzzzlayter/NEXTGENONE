@@ -29,6 +29,7 @@ public:
 #endif
 
 	double GetExclusionRadius() const;
+	void ConfigureSatellite(const ANGPlayableAsteroid& Home, int32 Variant);
 
 protected:
 	virtual void PreRegisterAllComponents() override;

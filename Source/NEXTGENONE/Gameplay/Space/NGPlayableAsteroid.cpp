@@ -71,6 +71,15 @@ double ANGPlayableAsteroid::GetExclusionRadius() const
 	return MaximumRadius * (1.0 + FMath::Clamp(Relief, 0.f, 0.2f)) + FMath::Max(0.0, ExclusionPadding);
 }
 
+void ANGPlayableAsteroid::ConfigureSatellite(const ANGPlayableAsteroid& Home, int32 Variant)
+{
+	Material = Home.Material;
+	Geology = Home.Geology;
+	Seed = Home.Seed ^ (Variant * 7823);
+	Resolution = 64;
+	Radii = Variant == 1 ? FVector(15500, 14000, 13000) : FVector(21000, 18000, 17500);
+}
+
 void ANGPlayableAsteroid::ConfigureGravity()
 {
 	GravitySource->Configure(Radii, Relief, SurfaceGravityScale, GravityFalloffDistance);

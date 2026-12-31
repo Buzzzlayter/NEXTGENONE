@@ -34,7 +34,14 @@ TSharedRef<SWidget> UUILevelMapWidget::RebuildWidget()
 
 		WidgetTree->RootWidget = Layers;
 	}
-	return Super::RebuildWidget();
+	TSharedRef<SWidget> LocalMap = Super::RebuildWidget();
+	if (!IsDesignTime() && GetWorld())
+	{
+		auto* Markers = GetWorld()->GetSubsystem<UUIMarkerSubsystem>();
+		if (Markers && Markers->ExtendMap.IsBound())
+			return Markers->ExtendMap.Execute(GetOwningPlayer(), LocalMap);
+	}
+	return LocalMap;
 }
 
 void UUILevelMapWidget::NativeConstruct()

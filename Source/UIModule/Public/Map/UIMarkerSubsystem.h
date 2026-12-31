@@ -17,6 +17,9 @@ class UIMODULE_API UUIMarkerSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 public:
+	DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef<SWidget>, FExtendMap, APlayerController*, TSharedRef<SWidget>);
+	FExtendMap ExtendMap;
+
 	bool RegisterMarker(UUIMarkerModel* Model);
 	bool PlaceMarkerForSource(AActor* Source, UUIMarkerModel* MarkerTemplate, const FVector& Position, FName RecipientGroup);
 	void UnregisterMarker(UUIMarkerModel* Model);

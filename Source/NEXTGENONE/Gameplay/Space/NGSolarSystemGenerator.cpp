@@ -4,6 +4,8 @@
 #include "Gameplay/Space/NGCelestialBody.h"
 #include "Gameplay/Space/NGPCGAsteroidPointsSettings.h"
 #include "Gameplay/Space/NGPlayableAsteroid.h"
+#include "Gameplay/Space/NGSolarMapSettings.h"
+#include "Kismet/GameplayStatics.h"
 #include "Gameplay/Space/NGSolarSystemDefinition.h"
 
 #include "Components/DirectionalLightComponent.h"
@@ -363,6 +365,28 @@ bool ANGSolarSystemGenerator::RefreshEditorPreview(float)
 void ANGSolarSystemGenerator::BeginPlay()
 {
 	Super::BeginPlay();
+	FString SatelliteLevel;
+	if (SystemDefinition && NGSolarMap::ReadSetting(TEXT("SatelliteLevel"), SatelliteLevel)
+		&& UGameplayStatics::GetCurrentLevelName(this) == SatelliteLevel)
+	{
+		TActorIterator<ANGPlayableAsteroid> It(GetWorld());
+		ANGPlayableAsteroid* Home = It ? *It : nullptr;
+		if (Home) ++It;
+		if (Home && !It)
+		{
+			for (int32 Variant = 1; Variant <= 2; ++Variant)
+			{
+				const FVector Offset = Variant == 1 ? FVector(410000, 90000, 0) : FVector(-460000, 160000, 0);
+				const FTransform Pose(Home->GetActorLocation() + Offset);
+				if (auto* Satellite = GetWorld()->SpawnActorDeferred<ANGPlayableAsteroid>(
+					ANGPlayableAsteroid::StaticClass(), Pose, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+				{
+					Satellite->ConfigureSatellite(*Home, Variant);
+					Satellite->FinishSpawning(Pose);
+				}
+			}
+		}
+	}
 	RebuildSystem();
 }
 
