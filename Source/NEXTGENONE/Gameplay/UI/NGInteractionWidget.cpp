@@ -2,6 +2,8 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
@@ -12,6 +14,7 @@
 #include "Input/NGGameplayInputComponent.h"
 #include "Input/NGGameplayInputConfig.h"
 #include "Input/PlayerInputSubsystem.h"
+#include "Input/UIInputHintWidget.h"
 #include "InputAction.h"
 #include "Styling/CoreStyle.h"
 
@@ -24,9 +27,19 @@ TSharedRef<SWidget> UNGInteractionWidget::RebuildWidget()
 		Panel->SetBrushColor(FLinearColor(0.025f, 0.025f, 0.025f, 0.9f));
 		Panel->SetVisibility(ESlateVisibility::HitTestInvisible);
 
+		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Panel->SetContent(Row);
+
+		KeyHint = WidgetTree->ConstructWidget<UUIKeyHintWidget>();
+		auto* HintSlot = Row->AddChildToHorizontalBox(KeyHint);
+		HintSlot->SetVerticalAlignment(VAlign_Center);
+		HintSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+
 		MarkerLabel = WidgetTree->ConstructWidget<UTextBlock>();
 		MarkerLabel->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 14));
-		Panel->SetContent(MarkerLabel);
+		auto* LabelSlot = Row->AddChildToHorizontalBox(MarkerLabel);
+		LabelSlot->SetVerticalAlignment(VAlign_Center);
 		WidgetTree->RootWidget = Panel;
 	}
 	return Super::RebuildWidget();
@@ -67,24 +80,27 @@ FText UNGInteractionWidget::GetDisplayLabel(const UUIMarkerModel* Model) const
 	if (Prompt.IsEmptyOrWhitespace()) Prompt = NSLOCTEXT("NEXTGENONE", "InteractionDefaultLabel", "Interact");
 	const bool bAvailable = INGInteractable::Execute_CanInteract(Source, Interactor);
 
-	FKey MappedKey;
-	if (auto* Player = GetOwningLocalPlayer(); Player && bAvailable)
+	const UInputAction* Action = nullptr;
+	if (bAvailable)
 	{
 		const auto* GameplayInput = Interactor->FindComponentByClass<UNGGameplayInputComponent>();
 		const auto* InputConfig = GameplayInput ? GameplayInput->InputConfig.Get() : nullptr;
-		const auto* Action = InputConfig ? InputConfig->FindAbilityInputAction(TAG_NGInputInteract) : nullptr;
+		Action = InputConfig ? InputConfig->FindAbilityInputAction(TAG_NGInputInteract) : nullptr;
 		if (!Action && InputConfig) Action = InputConfig->FindNativeInputAction(TAG_NGInputInteract);
-		const auto* Enhanced = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
-		if (Action && Enhanced)
+	}
+	if (KeyHint)
+	{
+		if (bAvailable && Action)
 		{
-			const auto* Input = Player->GetSubsystem<UPlayerInputSubsystem>();
-			const bool bGamepad = Input && Input->IsGamepad();
-			const auto Keys = Enhanced->QueryKeysMappedToAction(Action);
-			if (const auto* Key = Keys.FindByPredicate([bGamepad](const FKey& Candidate) { return Candidate.IsGamepadKey() == bGamepad; }))
-				MappedKey = *Key;
+			KeyHint->SetInputAction(Action);
+			KeyHint->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			KeyHint->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
-	return InteractionModel->FormatPrompt(Prompt, bAvailable, MappedKey);
+	return InteractionModel->FormatPrompt(Prompt, bAvailable, FKey());
 }
 
 void UNGInteractionWidget::RefreshPrompt()

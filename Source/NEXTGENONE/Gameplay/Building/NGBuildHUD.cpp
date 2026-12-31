@@ -1,8 +1,11 @@
 #include "Gameplay/Building/NGBuildHUD.h"
 #include "Gameplay/Building/NGBuildComponent.h"
 #include "Gameplay/Building/NGBuildDefinition.h"
+#include "Gameplay/Building/NGBuildTags.h"
 #include "Gameplay/Character/NextgenoneCharacter.h"
 #include "Gameplay/Input/NGCharacterInputComponent.h"
+#include "Input/NGGameplayInputConfig.h"
+#include "Input/UIInputHintWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/ButtonSlot.h"
@@ -55,20 +58,27 @@ TSharedRef<SWidget> UNGBuildPanel::RebuildWidget()
 		Border->SetVisibility(ESlateVisibility::HitTestInvisible);
 		auto* Rows = WidgetTree->ConstructWidget<UVerticalBox>();
 		Border->SetContent(Rows);
-		auto* Title = WidgetTree->ConstructWidget<UTextBlock>();
-		Title->SetText(LOCTEXT("Title", "Construction"));
-		Rows->AddChildToVerticalBox(Title);
 		BlueprintText = WidgetTree->ConstructWidget<UTextBlock>();
-		Rows->AddChildToVerticalBox(BlueprintText)->SetPadding(FMargin(0.f, 10.f, 0.f, 3.f));
+		Rows->AddChildToVerticalBox(BlueprintText)->SetPadding(FMargin(0.f, 0.f, 0.f, 3.f));
 		PlacementText = WidgetTree->ConstructWidget<UTextBlock>();
 		Rows->AddChildToVerticalBox(PlacementText);
-		auto* Controls = WidgetTree->ConstructWidget<UTextBlock>();
-		Controls->SetText(LOCTEXT("Controls", "G  Block catalog     F  Next block     R  Rotate\nLeft mouse  Place     X  Demolish     Z  Undo     B  Close"));
-		Rows->AddChildToVerticalBox(Controls)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+		BrushText = WidgetTree->ConstructWidget<UTextBlock>();
+		Rows->AddChildToVerticalBox(BrushText);
+		ControlsHints = WidgetTree->ConstructWidget<UUIInputHintsWidget>();
+		Rows->AddChildToVerticalBox(ControlsHints)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 		Canvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		BuildCatalog();
 	}
 	return Super::RebuildWidget();
+}
+
+void UNGBuildPanel::SetHintDefinitions(const TArray<FUIInputHintEntry>& InBuildHints, const TArray<FUIInputHintEntry>& InCatalogHints,
+	TSubclassOf<UUIKeyHintWidget> InHintWidgetClass)
+{
+	CustomBuildHints = InBuildHints;
+	CustomCatalogHints = InCatalogHints;
+	HintWidgetClass = InHintWidgetClass;
+	bHintsInitialized = false;
 }
 
 void UNGBuildPanel::NativeTick(const FGeometry& Geometry, float DeltaTime)
@@ -76,12 +86,103 @@ void UNGBuildPanel::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	Super::NativeTick(Geometry, DeltaTime);
 	const auto* Pawn = Cast<ANextgenoneCharacter>(GetOwningPlayerPawn());
 	if (!Pawn || !BlueprintText || !PlacementText) return;
-	const auto* Definition = Pawn->Building->GetSelectedBlueprint();
+	const auto* Input = UPlayerInputSubsystem::GetInputSubsystem(this);
+	const bool bGamepad = Input && Input->IsGamepad();
+	if (!bHintsInitialized)
+	{
+		bHintsInitialized = true;
+		if (ControlsHints)
+		{
+			if (HintWidgetClass) ControlsHints->SetHintWidgetClass(HintWidgetClass);
+			if (!CustomBuildHints.IsEmpty())
+			{
+				ControlsHints->SetHints(CustomBuildHints);
+			}
+			else if (const auto* Config = Pawn->GameplayInput ? Pawn->GameplayInput->InputConfig.Get() : nullptr)
+			{
+				const auto FindAction = [Config](const FName& TagName) -> const UInputAction*
+				{
+					const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TagName, false);
+					if (!Tag.IsValid()) return nullptr;
+					if (const UInputAction* Ability = Config->FindAbilityInputAction(Tag)) return Ability;
+					return Config->FindNativeInputAction(Tag);
+				};
+				const UInputAction* Modifier = FindAction(TEXT("Input.Build.Modifier"));
+				auto MakeEntry = [&FindAction](const FName& TagName, const FText& Label, const UInputAction* Mod = nullptr, const FName& PairTag = NAME_None)
+				{
+					FUIInputHintEntry Entry;
+					Entry.Action = FindAction(TagName);
+					Entry.ModifierAction = Mod;
+					if (!PairTag.IsNone()) Entry.SecondaryAction = FindAction(PairTag);
+					Entry.Label = Label;
+					Entry.bHideIfUnbound = true;
+					return Entry;
+				};
+				TArray<FUIInputHintEntry> Defaults;
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Place"), LOCTEXT("HintPlace", "Place")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Wheel"), LOCTEXT("HintRotateWheel", "Rotate")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Clockwise"), LOCTEXT("HintRotatePad", "Rotate"), nullptr, TEXT("Input.Build.Reverse")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Rotate"), LOCTEXT("HintRotate90", "90°")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Step"), LOCTEXT("HintStep", "Step")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Raise"), LOCTEXT("HintHeight", "Height"), nullptr, TEXT("Input.Build.Lower")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Snap"), LOCTEXT("HintSnap", "Snap")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.PreviousCandidate"), LOCTEXT("HintTarget", "Target"), nullptr, TEXT("Input.Build.NextCandidate")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Camera"), LOCTEXT("HintCamera", "Camera")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Catalog"), LOCTEXT("HintCatalog", "Catalog")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.NextBlueprint"), LOCTEXT("HintNext", "Next")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Demolish"), LOCTEXT("HintDemolish", "Demolish")));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Undo"), LOCTEXT("HintUndo", "Undo"), Modifier));
+				Defaults.Add(MakeEntry(TEXT("Input.Build.Close"), LOCTEXT("HintExit", "Exit")));
+				ControlsHints->SetHints(Defaults);
+			}
+		}
+		if (CatalogHints)
+		{
+			if (HintWidgetClass) CatalogHints->SetHintWidgetClass(HintWidgetClass);
+			if (!CustomCatalogHints.IsEmpty())
+			{
+				CatalogHints->SetHints(CustomCatalogHints);
+			}
+			else
+			{
+				auto MakePadHint = [](const FKey& PadKey, const FText& Label)
+				{
+					FUIInputHintEntry Entry;
+					Entry.GamepadFallbackKey = PadKey;
+					Entry.Label = Label;
+					Entry.bHideIfUnbound = true;
+					return Entry;
+				};
+				TArray<FUIInputHintEntry> Defaults;
+				Defaults.Add(MakePadHint(EKeys::Gamepad_DPad_Up, LOCTEXT("CatBlock", "Block")));
+				Defaults.Add(MakePadHint(EKeys::Gamepad_DPad_Right, LOCTEXT("CatGroup", "Group")));
+				Defaults.Add(MakePadHint(EKeys::Gamepad_FaceButton_Bottom, LOCTEXT("CatSelect", "Select")));
+				Defaults.Add(MakePadHint(EKeys::Gamepad_FaceButton_Right, LOCTEXT("CatBack", "Back")));
+				CatalogHints->SetHints(Defaults);
+			}
+		}
+	}
+	if (CatalogHints) CatalogHints->SetVisibility(bGamepad ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (CatalogPolicy.IsValid()) return;
+	const auto* Builder = Pawn->Building.Get();
+	const auto* Definition = Builder->GetSelectedBlueprint();
 	BlueprintText->SetText(Definition ? Definition->DisplayName : LOCTEXT("NoBlueprint", "No blueprints in inventory"));
-	const bool bCanPlace = Pawn->Building->HasValidPlacement();
+	const bool bCanPlace = Builder->HasValidPlacement();
 	PlacementText->SetColorAndOpacity(FSlateColor(bCanPlace ? FLinearColor(.35f, .9f, .85f) : FLinearColor(1.f, .65f, .42f)));
 	PlacementText->SetText(!Definition ? FText::GetEmpty() : bCanPlace
 		? LOCTEXT("Ready", "Ready to place") : LOCTEXT("Blocked", "Placement unavailable"));
+	const FIntVector4 Brush(Builder->GetRotationDegrees(), Builder->GetRotationStep(), Builder->GetDepthSteps() * 10,
+		FMath::RoundToInt(Builder->GetStability() * 100.f));
+	const FIntPoint Snap(Builder->GetCandidateIndex(), Builder->IsSnappingEnabled() ? Builder->GetCandidateCount() : -1);
+	if (LastBrush != Brush || LastSnap != Snap)
+	{
+		LastBrush = Brush;
+		LastSnap = Snap;
+		const FText SnapState = Snap.Y < 0 ? LOCTEXT("SnapOff", "Snap off") : Snap.Y == 0 ? LOCTEXT("SnapOn", "Snap on")
+			: FText::Format(LOCTEXT("SnapTarget", "Snap {0}/{1}"), Snap.X + 1, Snap.Y);
+		BrushText->SetText(FText::Format(LOCTEXT("Brush", "{0}    {1}°    Step {2}°    Depth {3}%    Stability {4}%"),
+			SnapState, Brush.X, Brush.Y, Brush.Z, Brush.W));
+	}
 }
 
 void UNGBuildPanel::BuildCatalog()
@@ -123,10 +224,13 @@ void UNGBuildPanel::BuildCatalog()
 	Categories->OnSelectionChanged.AddUniqueDynamic(this, &ThisClass::CategoryChanged);
 	Filters->AddChildToHorizontalBox(Categories);
 	Entries = WidgetTree->ConstructWidget<UScrollBox>();
+	Entries->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
 	Body->AddChildToVerticalBox(Entries)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	NoResults = WidgetTree->ConstructWidget<UTextBlock>();
 	NoResults->SetText(LOCTEXT("NoResults", "No blocks match these filters"));
 	Body->AddChildToVerticalBox(NoResults);
+	CatalogHints = WidgetTree->ConstructWidget<UUIInputHintsWidget>();
+	Body->AddChildToVerticalBox(CatalogHints)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 }
 
 void UNGBuildPanel::OpenCatalog()
@@ -149,7 +253,25 @@ void UNGBuildPanel::OpenCatalog()
 	Policy.bSetCursorMode = true;
 	Policy.CursorMode = EGamepadCursorMode::Grid;
 	CatalogPolicy = Input->AcquireInputPolicy(this, Policy);
-	Input->SetWidgetToFocus(Input->IsGamepad() ? static_cast<UWidget*>(Categories) : Search.Get());
+	if (Input->IsGamepad()) FocusCatalogEntry(SelectedRow);
+	else Input->SetWidgetToFocus(Search.Get());
+}
+
+void UNGBuildPanel::FocusCatalogEntry(int32 Index)
+{
+	auto* Input = CatalogInput.Get();
+	if (!Input || !Entries) return;
+	const int32 Count = Entries->GetChildrenCount();
+	if (!Count)
+	{
+		Input->SetWidgetToFocus(Categories);
+		return;
+	}
+	auto* Row = Entries->GetChildAt((Index + Count) % Count);
+	if (!Row) return;
+	Input->SetWidgetToFocus(Row);
+	Row->SetUserFocus(GetOwningPlayer());
+	Entries->ScrollWidgetIntoView(Row, false, EDescendantScrollDestination::IntoView);
 }
 
 void UNGBuildPanel::CloseCatalog()
@@ -195,6 +317,7 @@ void UNGBuildPanel::SearchChanged(const FText& SearchText)
 	const FString Category = Categories->GetSelectedOption();
 	const bool bFilterCategory = Categories->GetSelectedIndex() > 0;
 	Entries->ClearChildren();
+	SelectedRow = 0;
 	for (const UNGBuildDefinition* Entry : Catalog)
 	{
 		const FString Label = Entry->DisplayName.ToString();
@@ -202,6 +325,7 @@ void UNGBuildPanel::SearchChanged(const FText& SearchText)
 		if ((bFilterCategory && Group != Category) || (!Query.IsEmpty() && !Label.Contains(Query) && !Group.Contains(Query))) continue;
 
 		auto* Button = WidgetTree->ConstructWidget<UNGBuildCatalogButton>();
+		if (Entry == Source->GetSelectedBlueprint()) SelectedRow = Entries->GetChildrenCount();
 		Button->SetBackgroundColor(Entry == Source->GetSelectedBlueprint()
 			? FLinearColor(.01f, .30f, .32f) : FLinearColor(.04f, .09f, .12f));
 		Button->SetColorAndOpacity(FLinearColor::White);
@@ -255,6 +379,33 @@ FReply UNGBuildPanel::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FK
 		CloseCatalog();
 		return FReply::Handled();
 	}
+	if (CatalogPolicy.IsValid() && Event.GetKey().IsGamepadKey() && !Categories->IsOpen())
+	{
+		const auto Direction = FSlateApplication::Get().GetNavigationDirectionFromKey(Event);
+		if (Direction == EUINavigation::Left || Direction == EUINavigation::Right)
+		{
+			const int32 Count = Categories->GetOptionCount();
+			if (Count)
+			{
+				const int32 Delta = Direction == EUINavigation::Left ? -1 : 1;
+				Categories->SetSelectedIndex((Categories->GetSelectedIndex() + Count + Delta) % Count);
+				FocusCatalogEntry(SelectedRow);
+			}
+			return FReply::Handled();
+		}
+		if (Direction == EUINavigation::Up || Direction == EUINavigation::Down)
+		{
+			int32 Index = SelectedRow;
+			for (int32 Row = 0; Row < Entries->GetChildrenCount(); ++Row)
+				if (Entries->GetChildAt(Row)->HasUserFocus(GetOwningPlayer()))
+				{
+					Index = Row;
+					break;
+				}
+			FocusCatalogEntry(Index + (Direction == EUINavigation::Up ? -1 : 1));
+			return FReply::Handled();
+		}
+	}
 	return Super::NativeOnPreviewKeyDown(Geometry, Event);
 }
 
@@ -307,7 +458,14 @@ void UNGBuildHUD::PawnChanged(APawn* Previous, APawn* Current)
 void UNGBuildHUD::RefreshPanel()
 {
 	const bool bShow = Building.IsValid() && Building->IsBuilding();
-	if (bShow && !GetWidget()) Super::Enter();
+	if (bShow && !GetWidget())
+	{
+		Super::Enter();
+		if (auto* Panel = Cast<UNGBuildPanel>(GetWidget()))
+		{
+			Panel->SetHintDefinitions(BuildHints, CatalogHints, HintWidgetClass);
+		}
+	}
 	if (auto* Panel = Cast<UNGBuildPanel>(GetWidget()))
 	{
 		if (bShow) Panel->RefreshCatalog();

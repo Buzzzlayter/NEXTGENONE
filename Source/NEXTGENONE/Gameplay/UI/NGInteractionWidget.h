@@ -4,6 +4,8 @@
 #include "Map/UIMarkerWidget.h"
 #include "NGInteractionWidget.generated.h"
 
+class UUIKeyHintWidget;
+
 UCLASS()
 class UNGInteractionWidget : public UUIMarkerWidget
 {
@@ -21,4 +23,7 @@ private:
 
 	UFUNCTION()
 	void OnInputTypeChanged(EInputType InputType);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUIKeyHintWidget> KeyHint;
 };

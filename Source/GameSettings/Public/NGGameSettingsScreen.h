@@ -5,6 +5,7 @@
 
 class UNGGameSettingRegistry;
 class UGameSetting;
+class UUIKeyHintWidget;
 class SVerticalBox;
 
 UCLASS(Blueprintable)
@@ -33,10 +34,14 @@ protected:
 
 private:
 	void AddSetting(SVerticalBox& Body, UGameSetting& Setting);
+	TSharedRef<SWidget> MakeSettingControl(UGameSetting& Setting);
 	void RefreshSettings();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UNGGameSettingRegistry> Registry;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UUIKeyHintWidget>> KeyHintWidgets;
 
 	TSharedPtr<SVerticalBox> SettingsRows;
 };

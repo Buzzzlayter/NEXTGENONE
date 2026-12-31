@@ -1,4 +1,4 @@
-﻿#include "NGGameSettingsScreen.h"
+#include "NGGameSettingsScreen.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -8,6 +8,7 @@
 #include "GameSettingValueScalar.h"
 #include "NGGameSettingRegistry.h"
 #include "NGKeyboardSetting.h"
+#include "Input/UIInputHintWidget.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -19,13 +20,12 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "NGSettings"
 
-namespace
-{
-TSharedRef<SWidget> MakeControl(UGameSetting& Setting)
+TSharedRef<SWidget> UNGGameSettingsScreen::MakeSettingControl(UGameSetting& Setting)
 {
 	if (auto* Toggle = Cast<UGameSettingValueDiscreteDynamic_Bool>(&Setting))
 	{
@@ -103,16 +103,69 @@ TSharedRef<SWidget> MakeControl(UGameSetting& Setting)
 	if (auto* Keyboard = Cast<UNGKeyboardSetting>(&Setting))
 	{
 		const auto Weak = MakeWeakObjectPtr(Keyboard);
-		return SNew(SInputKeySelector)
+		UUIKeyHintWidget* Hint = CreateWidget<UUIKeyHintWidget>(this);
+		KeyHintWidgets.Add(Hint);
+		Hint->SetKey(Keyboard->GetKey());
+		const auto WeakHint = MakeWeakObjectPtr(Hint);
+
+		Keyboard->OnSettingChangedEvent.AddWeakLambda(Hint, [Weak, WeakHint](UGameSetting*, EGameSettingChangeReason)
+		{
+			if (Weak.IsValid() && WeakHint.IsValid())
+			{
+				WeakHint->SetKey(Weak->GetKey());
+			}
+		});
+
+		static FTextBlockStyle TransparentTextStyle = []()
+		{
+			FTextBlockStyle Style = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
+			Style.SetColorAndOpacity(FSlateColor(FLinearColor::Transparent));
+			return Style;
+		}();
+
+		TSharedRef<TWeakPtr<SInputKeySelector>> WeakSelectorHolder = MakeShared<TWeakPtr<SInputKeySelector>>();
+		TSharedPtr<SInputKeySelector> Selector;
+		SAssignNew(Selector, SInputKeySelector)
 			.SelectedKey_Lambda([Weak] { return FInputChord(Weak.IsValid() ? Weak->GetKey() : EKeys::Invalid); })
+			.TextStyle(&TransparentTextStyle)
+			.KeySelectionText(FText::GetEmpty())
+			.NoKeySpecifiedText(FText::GetEmpty())
 			.AllowModifierKeys(false)
-			.OnKeySelected_Lambda([Weak](const FInputChord& Chord)
+			.OnKeySelected_Lambda([Weak, WeakHint](const FInputChord& Chord)
 			{
 				if (Weak.IsValid())
 				{
 					Weak->SetKey(Chord.Key);
+					if (WeakHint.IsValid()) WeakHint->SetKey(Weak->GetKey());
+				}
+			})
+			.OnIsSelectingKeyChanged_Lambda([Weak, WeakHint, WeakSelectorHolder]()
+			{
+				if (!WeakHint.IsValid()) return;
+				const TSharedPtr<SInputKeySelector> Pinned = WeakSelectorHolder->Pin();
+				if (Pinned.IsValid() && Pinned->GetIsSelectingKey())
+				{
+					WeakHint->SetCustomKeyText(LOCTEXT("PressKey", "..."));
+				}
+				else if (Weak.IsValid())
+				{
+					WeakHint->SetKey(Weak->GetKey());
 				}
 			});
+		*WeakSelectorHolder = Selector;
+
+		return SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				Selector.ToSharedRef()
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				SNew(SBox).Visibility(EVisibility::HitTestInvisible)
+				[
+					Hint->TakeWidget()
+				]
+			];
 	}
 
 	if (auto* Action = Cast<UGameSettingAction>(&Setting))
@@ -125,7 +178,6 @@ TSharedRef<SWidget> MakeControl(UGameSetting& Setting)
 		});
 	}
 	return SNullWidget::NullWidget;
-}
 }
 
 TSharedRef<SWidget> UNGGameSettingsScreen::RebuildWidget()
@@ -195,6 +247,7 @@ void UNGGameSettingsScreen::NativeDestruct()
 void UNGGameSettingsScreen::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
+	KeyHintWidgets.Reset();
 	SettingsRows.Reset();
 }
 
@@ -205,6 +258,7 @@ void UNGGameSettingsScreen::RefreshSettings()
 		return;
 	}
 
+	KeyHintWidgets.Reset();
 	SettingsRows->ClearChildren();
 	if (Registry)
 	{
@@ -255,7 +309,7 @@ void UNGGameSettingsScreen::AddSetting(SVerticalBox& Body, UGameSetting& Setting
 		]
 		+ SHorizontalBox::Slot().FillWidth(.65f).Padding(12, 0, 6, 0).VAlign(VAlign_Center)
 		[
-			MakeControl(Setting)
+			MakeSettingControl(Setting)
 		]
 	];
 }
