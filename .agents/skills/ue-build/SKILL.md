@@ -1,6 +1,6 @@
 ---
 name: ue-build
-description: Verify that this UE C++ project actually compiles and surface real compiler errors/warnings as text — so C++ changes are checked, not hallucinated. Use after editing any .h/.cpp/.Build.cs/.Target.cs, when the user asks to "build/compile/check the C++", or before relying on a new C++ API. Picks the right path automatically: full offline UBT build when the editor is closed, or Live Coding (Ctrl+Alt+F11) + reading LogLiveCoding when the editor is open.
+description: "Verify that this UE C++ project actually compiles and surface real compiler errors/warnings as text — so C++ changes are checked, not hallucinated. Use after editing any .h/.cpp/.Build.cs/.Target.cs, when the user asks to \"build/compile/check the C++\", or before relying on a new C++ API. Picks the right path automatically: full offline UBT build when the editor is closed, or Live Coding (Ctrl+Alt+F11) + reading LogLiveCoding when the editor is open."
 ---
 
 # /ue-build — compile UE C++ and read the result as text
