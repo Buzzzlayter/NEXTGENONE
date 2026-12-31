@@ -13,7 +13,7 @@ public:
     virtual void OnPossess(APawn* ControlledPawn) override;
     virtual void OnRep_Pawn() override;
     virtual void UpdateRotation(float DeltaTime) override;
-	static TSharedRef<SWidget> ExtendMap(APlayerController* Owner, TSharedRef<SWidget> LocalMap);
+	static TSharedRef<SWidget> ExtendMap(class UUILevelMapWidget* Map, TSharedRef<SWidget> LocalMap);
 	UFUNCTION(Server, Reliable)
 	void ServerJumpToAsteroid(FVector_NetQuantize DestinationCenter);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FJumpResult, bool);

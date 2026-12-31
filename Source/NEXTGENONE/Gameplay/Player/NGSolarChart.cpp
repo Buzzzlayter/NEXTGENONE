@@ -8,10 +8,10 @@
 #include "Gameplay/Space/NGSolarSystemGenerator.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SScaleBox.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/Image.h"
+#include "Map/UIMapCapture.h"
+#include "Map/UILevelMapWidget.h"
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/SOverlay.h"
 
@@ -21,8 +21,8 @@ namespace
 	const FLinearColor Cyan(0.12f, 0.88f, 1.f);
 	const FLinearColor Gold(1.f, 0.58f, 0.19f);
 	const FLinearColor Muted(0.4f, 0.61f, 0.78f);
-	const FVector2D Origin(390, 343);
-	const FBox2D JumpButton(FVector2D(810, 543), FVector2D(1070, 596));
+	const FLinearColor Blue(0.39f, 0.69f, 1.f);
+	const FLinearColor Panel(0.005f, 0.013f, 0.029f, 0.94f);
 
 	struct FMapBody
 	{
@@ -31,11 +31,12 @@ namespace
 		int32 Tile;
 	};
 
-	FVector2D ProjectBody(const FVector& Delta)
+	struct FMarkerCard
 	{
-		const FVector2D XY(Delta.X, -Delta.Y);
-		return Origin + XY.GetSafeNormal() * FMath::Min(277.0, 60.0 * FMath::Loge(1.0 + XY.Size() / 120000.0));
-	}
+		FVector2D Anchor;
+		FBox2D Bounds;
+		const FMapBody* Body;
+	};
 
 	class SNGSolarChart final : public SLeafWidget
 	{
@@ -43,10 +44,10 @@ namespace
 		SLATE_BEGIN_ARGS(SNGSolarChart) {}
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments&, ANextgenonePlayerController* Owner, FVector SystemCenter)
+		void Construct(const FArguments&, ANextgenonePlayerController* Owner, UUILevelMapWidget* LevelMap)
 		{
 			Controller = Owner;
-			Center = SystemCenter;
+			Map = LevelMap;
 			Owner->OnJumpResult.AddSP(this, &SNGSolarChart::JumpFinished);
 			SetClipping(EWidgetClipping::ClipToBounds);
 			ForceVolatile(true);
@@ -95,7 +96,7 @@ namespace
 			}
 		}
 
-		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(1100, 680); }
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D::ZeroVector; }
 
 		virtual void Tick(const FGeometry& Geometry, double Time, float Delta) override
 		{
@@ -118,199 +119,289 @@ namespace
 			bPending = false;
 			Status = bLanded ? TEXT("Переход завершён") : TEXT("Посадка недоступна");
 			Selected.Reset();
+			if (bLanded && Map.IsValid()) Map->CenterOnPlayer();
 		}
 
-		FBox2D Row(int32 Index) const
+		FBox2D Menu(const FVector2D& Size) const
 		{
-			const double Y = 140 + Index * FMath::Min(80.0, 370.0 / FMath::Max(1, Ports.Num()));
-			return FBox2D(FVector2D(810, Y), FVector2D(1070, Y + FMath::Min(72.0, 360.0 / FMath::Max(1, Ports.Num()))));
+			return FBox2D({Size.X - 256, 64}, {Size.X - 16, 160.0 + 56 * Ports.Num()});
 		}
 
-		virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override
+		FBox2D Row(const FVector2D& Size, int32 Index) const
 		{
-			if (Event.GetEffectingButton() != EKeys::LeftMouseButton || !Controller.IsValid() || bPending)
-				return FReply::Handled();
-			const FVector2D Cursor = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
-			if (JumpButton.IsInside(Cursor) && Selected.IsValid() && !IsHere(Selected.Get()))
+			const FVector2D Pos = Menu(Size).Min + FVector2D(8, 8 + Index * 56);
+			return FBox2D(Pos, Pos + FVector2D(224, 52));
+		}
+
+		FBox2D JumpButton(const FVector2D& Size) const
+		{
+			const FVector2D End = Menu(Size).Max - FVector2D(8);
+			return FBox2D(End - FVector2D(224, 40), End);
+		}
+
+		FBox2D Control(const FVector2D& Size, int32 Index) const
+		{
+			const FVector2D End(Size.X - 16 - 128 * Index, 56);
+			return FBox2D(End - FVector2D(120, 40), End);
+		}
+
+		TOptional<FVector2D> Project(const FGeometry& Geo, const FVector& Position) const
+		{
+			if (!Map.IsValid()) return {};
+			const AUIMapCapture* Source = Map->GetMapSource();
+			const UImage* Image = Map->GetMapImage();
+			const FBox2d& Region = Map->GetVisibleMapUV();
+			if (!Source || !Image || !Region.bIsValid) return {};
+			const FVector2D UV = Source->WorldToMapUV(Position);
+			if (!Region.IsInsideOrOn(UV)) return {};
+			const FGeometry& ImageGeo = Image->GetCachedGeometry();
+			const FVector2D Pixel = (UV - Region.Min) / Region.GetSize() * ImageGeo.GetLocalSize();
+			return FVector2D(Geo.AbsoluteToLocal(ImageGeo.LocalToAbsolute(Pixel)));
+		}
+
+		TArray<FMarkerCard> LayoutCards(const FGeometry& Geo) const
+		{
+			TArray<FMarkerCard> Cards;
+			const APawn* Pawn = Controller.IsValid() ? Controller->GetPawn() : nullptr;
+			if (!Map.IsValid() || !Pawn || Map->GetCurrentMapBounds() < 90000) return Cards;
+			const FVector2D Size = Geo.GetLocalSize();
+			const FBox2D View(FVector2D(6), Size - FVector2D(6));
+			TArray<FBox2D> Used;
+			Used.Emplace(Control(Size, 3).Min, Control(Size, 0).Max);
+			if (bMenu) Used.Add(Menu(Size));
+			const auto Player = Project(Geo, Pawn->GetActorLocation());
+			if (Player) Used.Emplace(*Player - FVector2D(24), *Player + FVector2D(24, 42));
+			TArray<FMarkerCard> Left;
+			TArray<FMarkerCard> Right;
+			for (const auto* Group : {&Planets, &Ports})
 			{
-				bPending = true;
-				Status = TEXT("Переход…");
-				Controller->ServerJumpToAsteroid(FVector_NetQuantize(Selected->GetActorLocation()));
-				return FReply::Handled();
-			}
-			double Best = 25.0;
-			for (int32 I = 0; I < Ports.Num(); ++I)
-			{
-				AActor* Port = Ports[I].Actor.Get();
-				if (!Port) continue;
-				const double Distance = FVector2D::Distance(Cursor, ProjectBody(Port->GetActorLocation() - Center));
-				if (Row(I).IsInside(Cursor) || Distance < Best)
+				for (const FMapBody& Body : *Group)
 				{
-					Best = Distance;
-					Selected = Port;
-					Status = IsHere(Port) ? TEXT("Вы уже здесь") : TEXT("Маршрут выбран");
+					if (!Body.Actor.IsValid()) continue;
+					const auto Point = Project(Geo, Body.Actor->GetActorLocation());
+					if (!Point) continue;
+					Used.Emplace(*Point - FVector2D(18), *Point + FVector2D(18));
+					if (Player && Map->GetCurrentMapBounds() >= 20000000 && FVector2D::Distance(*Player, *Point) < 112)
+					{
+						auto& Column = Group == &Ports || Point->X < Player->X ? Left : Right;
+						Column.Add({*Point, FBox2D(ForceInit), &Body});
+					}
 				}
 			}
-			return FReply::Handled();
+			const auto PlaceColumn = [&](TArray<FMarkerCard>& Column, double Offset)
+			{
+				if (!Player || Column.IsEmpty()) return;
+				Column.Sort([](const FMarkerCard& A, const FMarkerCard& B) { return A.Anchor.Y < B.Anchor.Y; });
+				double Y = Player->Y - Column.Num() * 29.0;
+				for (FMarkerCard& Card : Column)
+				{
+					const FVector2D Start(Player->X + Offset, Y);
+					Y += 58;
+					const FBox2D Rect(Start, Start + FVector2D(154, 46));
+					if (!View.IsInsideOrOn(Start) || !View.IsInsideOrOn(Rect.Max)) continue;
+					if (Used.ContainsByPredicate([&](const FBox2D& Area) { return Area.Intersect(Rect); })) continue;
+					Card.Bounds = Rect;
+					Cards.Add(Card);
+					Used.Add(Rect.ExpandBy(3));
+				}
+			};
+			PlaceColumn(Left, -290);
+			PlaceColumn(Right, 136);
+			const auto AddCard = [&](const FMapBody& Body, bool bPort)
+			{
+				if (!Body.Actor.IsValid()) return;
+				if (Cards.ContainsByPredicate([&](const FMarkerCard& Card) { return Card.Body == &Body; })) return;
+				const auto Point = Project(Geo, Body.Actor->GetActorLocation());
+				if (!Point) return;
+				const FVector2D CardSize(bPort ? 154 : 126, 46);
+				const double Side = Point->X < Size.X * 0.5 ? -1 : 1;
+				for (double Y : {-60., 60., -116., 116., -172., 172., -228., 228.})
+				{
+					for (double X : {Side, -Side})
+					{
+						const FVector2D Start = *Point + FVector2D(X > 0 ? 42 : -42 - CardSize.X, Y - 23);
+						const FBox2D Candidate(Start, Start + CardSize);
+						if (!View.IsInsideOrOn(Start) || !View.IsInsideOrOn(Candidate.Max)) continue;
+						if (Used.ContainsByPredicate([&](const FBox2D& Area) { return Area.Intersect(Candidate); })) continue;
+						Used.Add(Candidate.ExpandBy(3));
+						Cards.Add({*Point, Candidate, &Body});
+						return;
+					}
+				}
+			};
+			for (const FMapBody& Port : Ports) AddCard(Port, true);
+			for (const FMapBody& Planet : Planets) AddCard(Planet, false);
+			return Cards;
 		}
 
-		virtual FReply OnMouseWheel(const FGeometry&, const FPointerEvent&) override { return FReply::Handled(); }
+		virtual FReply OnMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event) override
+		{
+			if (Event.GetEffectingButton() != EKeys::LeftMouseButton || !Controller.IsValid() || !Map.IsValid())
+				return FReply::Unhandled();
+			const FVector2D Cursor = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+			const FVector2D Size = Geo.GetLocalSize();
+			if (Control(Size, 0).IsInside(Cursor))
+			{
+				bMenu = !bMenu;
+				return FReply::Handled();
+			}
+			for (int32 I = 1; I <= 3; ++I)
+			{
+				if (!Control(Size, I).IsInside(Cursor)) continue;
+				Map->CenterOnPlayer();
+				Map->SetMapBounds(I == 1 ? Map->MaxMapBoundsWidth : I == 2 ? 2600000.f : Map->DefaultMapBoundsWidth);
+				return FReply::Handled();
+			}
+			if (bMenu && Menu(Size).IsInside(Cursor))
+			{
+				if (!bPending && JumpButton(Size).IsInside(Cursor) && Selected.IsValid() && !IsHere(Selected.Get()))
+				{
+					bPending = true;
+					Status = TEXT("Переход…");
+					Controller->ServerJumpToAsteroid(FVector_NetQuantize(Selected->GetActorLocation()));
+				}
+				else if (!bPending)
+				{
+					for (int32 I = 0; I < Ports.Num(); ++I)
+						if (Row(Size, I).IsInside(Cursor)) SelectPort(Ports[I]);
+				}
+				return FReply::Handled();
+			}
+			for (const FMarkerCard& Card : LayoutCards(Geo))
+			{
+				if (!Card.Bounds.IsInside(Cursor) || !Card.Body->Actor->IsA<ANGPlayableAsteroid>()) continue;
+				if (!bPending) SelectPort(*Card.Body);
+				return FReply::Handled();
+			}
+			return FReply::Unhandled();
+		}
+
+		void SelectPort(const FMapBody& Port)
+		{
+			bMenu = true;
+			Selected = Port.Actor;
+			Status = IsHere(Selected.Get()) ? TEXT("Вы уже здесь") : TEXT("Маршрут выбран");
+		}
 
 		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&, FSlateWindowElementList& Out,
 			int32 Layer, const FWidgetStyle&, bool) const override;
 
 	private:
 		TWeakObjectPtr<ANextgenonePlayerController> Controller;
+		TWeakObjectPtr<UUILevelMapWidget> Map;
 		TStrongObjectPtr<UTexture2D> Atlas;
 		TArray<FSlateBrush> Tiles;
 		TArray<FMapBody> Planets;
 		TArray<FMapBody> Ports;
 		TWeakObjectPtr<AActor> Selected;
-		FVector Center;
 		double NextRefresh = 0;
 		bool bPending = false;
+		bool bMenu = false;
 		FString Status = TEXT("Выберите астероид");
 	};
 
 	int32 SNGSolarChart::OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&, FSlateWindowElementList& Out,
 		int32 Layer, const FWidgetStyle&, bool) const
 	{
-		const auto Box = [&](FVector2D Pos, FVector2D Size, FLinearColor Color, int32 Tile = -1)
+		const APawn* Pawn = Controller.IsValid() ? Controller->GetPawn() : nullptr;
+		if (!Pawn || !Map.IsValid()) return Layer;
+		const FVector2D Size = Geo.GetLocalSize();
+		const auto Box = [&](FVector2D Pos, FVector2D Extent, FLinearColor Color, int32 Tile = -1)
 		{
-			const FSlateBrush* Brush = Tile >= 0 && Atlas.IsValid() ? &Tiles[Tile] : FCoreStyle::Get().GetBrush("WhiteBrush");
-			FSlateDrawElement::MakeBox(Out, ++Layer, Geo.ToPaintGeometry(Size, FSlateLayoutTransform(Pos)), Brush, ESlateDrawEffect::None, Color);
+			static const FSlateRoundedBoxBrush Rounded(FLinearColor::White, 7.f);
+			const FSlateBrush* Brush = Tile >= 0 && Atlas.IsValid() ? &Tiles[Tile] : &Rounded;
+			FSlateDrawElement::MakeBox(Out, ++Layer, Geo.ToPaintGeometry(Extent, FSlateLayoutTransform(Pos)), Brush, ESlateDrawEffect::None, Color);
 		};
-		const auto Label = [&](FVector2D Pos, const FString& Value, int32 Size, FLinearColor Color)
+		const auto Label = [&](FVector2D Pos, const FString& Value, int32 FontSize, FLinearColor Color)
 		{
-			FSlateDrawElement::MakeText(Out, ++Layer, Geo.ToPaintGeometry(FVector2D(280, 35), FSlateLayoutTransform(Pos)),
-				Value, FCoreStyle::GetDefaultFontStyle("Bold", Size), ESlateDrawEffect::None, Color);
+			FSlateDrawElement::MakeText(Out, ++Layer, Geo.ToPaintGeometry(FVector2D(240, 32), FSlateLayoutTransform(Pos)),
+				Value, FCoreStyle::GetDefaultFontStyle("Bold", FontSize), ESlateDrawEffect::None, Color);
 		};
-		const auto Line = [&](const TArray<FVector2D>& Points, FLinearColor Color, float Thickness = 1.f)
+		const auto Line = [&](const TArray<FVector2D>& Points, FLinearColor Color, float Thickness)
 		{
+			FSlateDrawElement::MakeLines(Out, ++Layer, Geo.ToPaintGeometry(), Points, ESlateDrawEffect::None, Night, true, Thickness + 2);
 			FSlateDrawElement::MakeLines(Out, ++Layer, Geo.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true, Thickness);
 		};
-		const auto Ring = [&](FVector2D Pos, double Radius, FLinearColor Color)
+		const auto DrawCard = [&](const FMapBody& Body, const FBox2D& Rect, FLinearColor Accent)
 		{
-			TArray<FVector2D> Points;
-			for (int32 I = 0; I <= 80; ++I)
-			{
-				const double A = I * UE_DOUBLE_PI / 40;
-				Points.Add(Pos + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Radius);
-			}
-			Line(Points, Color);
+			const bool bPort = Body.Actor->IsA<ANGPlayableAsteroid>();
+			const double Km = FVector::Dist(Pawn->GetActorLocation(), Body.Actor->GetActorLocation()) / 100000;
+			const FString Detail = bPort && IsHere(Body.Actor.Get()) ? TEXT("ВЫ ЗДЕСЬ") : FString::Printf(TEXT("%.2f км"), Km);
+			Box(Rect.Min - FVector2D(1), Rect.GetSize() + FVector2D(2), Accent.CopyWithNewOpacity(0.65f));
+			Box(Rect.Min, Rect.GetSize(), Panel);
+			const FVector2D Left = Rect.Min + FVector2D(5, (Rect.GetSize().Y - 34) * 0.5);
+			Box(Left, FVector2D(34), FLinearColor::White, Body.Tile);
+			Label(Left + FVector2D(42, -1), Body.Label, 11, FLinearColor::White);
+			Label(Left + FVector2D(42, 18), Detail, 9, Accent);
 		};
-
-		Box({0, 0}, {1100, 680}, Night);
-		const FLinearColor Grid(0.034f, 0.079f, 0.128f);
-		FRandomStream Stars(998);
-		for (int32 I = 0; I < 195; ++I)
-			Box({Stars.FRand() * 780, Stars.FRand() * 680}, FVector2D(1.5), I % 6 ? Grid : Muted);
-		for (int32 R = 55; R <= 275; R += 55) Ring(Origin, R, Grid);
-		Line({{60, 343}, {720, 343}}, Grid);
-		Line({{390, 58}, {390, 628}}, Grid);
-		Label({28, 19}, TEXT("СОЛНЕЧНАЯ СИСТЕМА"), 18, FLinearColor::White);
-		Label({29, 650}, TEXT("ВИД СВЕРХУ    /    СЖАТЫЙ МАСШТАБ"), 10, Muted);
-
-		const APawn* Pawn = Controller.IsValid() ? Controller->GetPawn() : nullptr;
-		const FVector2D Player = Pawn ? ProjectBody(Pawn->GetActorLocation() - Center) : Origin;
-		if (Pawn && Selected.IsValid())
-			Line({Player, ProjectBody(Selected->GetActorLocation() - Center)}, Gold, 2.f);
-
-		for (const FMapBody& Body : Planets)
+		const auto Player = Project(Geo, Pawn->GetActorLocation());
+		if (bMenu && Player && Selected.IsValid())
 		{
-			if (!Body.Actor.IsValid()) continue;
-			const FVector2D Anchor = ProjectBody(Body.Actor->GetActorLocation() - Center);
-			FVector2D Pos = Anchor;
-			const bool bNearPort = Ports.ContainsByPredicate([&](const FMapBody& Port)
+			if (const auto Target = Project(Geo, Selected->GetActorLocation()))
+				Line({*Player, *Target}, Gold, 1.5f);
+		}
+		const auto Cards = LayoutCards(Geo);
+		for (const FMarkerCard& Card : Cards)
+		{
+			const FMapBody& Body = *Card.Body;
+			const bool bPort = Body.Actor->IsA<ANGPlayableAsteroid>();
+			const FLinearColor Accent = bPort ? (IsHere(Body.Actor.Get()) ? Cyan : Gold) : Blue;
+			const FVector2D End(Card.Anchor.X < Card.Bounds.Min.X ? Card.Bounds.Min.X : Card.Bounds.Max.X, Card.Bounds.GetCenter().Y);
+			Line({Card.Anchor, End}, Accent, 1.f);
+			Box(Card.Anchor - FVector2D(5), FVector2D(10), Night);
+			Box(Card.Anchor - FVector2D(3), FVector2D(6), Accent);
+		}
+		for (const FMarkerCard& Card : Cards)
+		{
+			const FMapBody& Body = *Card.Body;
+			const bool bPort = Body.Actor->IsA<ANGPlayableAsteroid>();
+			DrawCard(Body, Card.Bounds, bPort ? (IsHere(Body.Actor.Get()) ? Cyan : Gold) : Blue);
+		}
+		if (Player)
+		{
+			const AUIMapCapture* Source = Map->GetMapSource();
+			const FVector Forward = Pawn->GetActorForwardVector();
+			const FVector2D Dir = FVector2D(Forward | Source->GetCameraRightVector(), -(Forward | Source->GetCameraUpVector())).GetSafeNormal();
+			const FVector2D Side(-Dir.Y, Dir.X);
+			Box(*Player - FVector2D(13), FVector2D(26), Panel);
+			Line({*Player + Dir * 11, *Player - Dir * 7 + Side * 7, *Player - Dir * 3,
+				*Player - Dir * 7 - Side * 7, *Player + Dir * 11}, Cyan, 2.5f);
+			Box(*Player + FVector2D(-17, 16), {34, 19}, Panel);
+			Label(*Player + FVector2D(-10, 18), TEXT("ВЫ"), 9, Cyan);
+		}
+		const TCHAR* Names[] = {TEXT("Телепорты"), TEXT("Система"), TEXT("Сектор"), TEXT("К игроку")};
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
+		{
+			const FBox2D Rect = Control(Size, I);
+			Box(Rect.Min, Rect.GetSize(), I == 0 ? Cyan : Panel);
+			Label(Rect.Min + FVector2D(I == 0 ? 17 : 26, 10), Names[I], 12, I == 0 ? Night : FLinearColor::White);
+		}
+		if (bMenu)
+		{
+			const FBox2D Bounds = Menu(Size);
+			Box(Bounds.Min, Bounds.GetSize(), Panel);
+			for (int32 I = 0; I < Ports.Num(); ++I)
 			{
-				return Port.Actor.IsValid() && FVector2D::Distance(Anchor, ProjectBody(Port.Actor->GetActorLocation() - Center)) < 70;
-			});
-			if (bNearPort)
-			{
-				const FVector2D Offset = Anchor - Origin;
-				Pos += FMath::Abs(Offset.Y) > 160 ? FVector2D(0, FMath::Sign(Offset.Y) * 55)
-					: FVector2D(Offset.X < 0 ? -94 : 94, -15);
-				Pos.X = FMath::Clamp(Pos.X, 42.0, 715.0);
-				Pos.Y = FMath::Clamp(Pos.Y, 83.0, 580.0);
-				Line({Anchor, Pos}, Muted);
-				Box(Anchor - FVector2D(2), FVector2D(4), Muted);
+				const auto& Port = Ports[I];
+				if (!Port.Actor.IsValid()) continue;
+				DrawCard(Port, Row(Size, I), IsHere(Port.Actor.Get()) ? Cyan : Port.Actor == Selected ? Gold : Muted);
 			}
-			const double R = Body.Tile == 0 ? 34 : Body.Tile == 7 ? 27 : 21;
-			Box(Pos - FVector2D(R), FVector2D(R * 2), FLinearColor::White, Body.Tile);
-			Label(Pos + FVector2D(-19, R + 1), Body.Label, 11, Body.Tile == 0 ? Gold : FLinearColor::White);
+			const bool bReady = Selected.IsValid() && !IsHere(Selected.Get()) && !bPending;
+			const FBox2D Jump = JumpButton(Size);
+			Label(Jump.Min - FVector2D(0, 25), Status, 10, Muted);
+			Box(Jump.Min, Jump.GetSize(), bReady ? Cyan : FLinearColor(0.035f, 0.072f, 0.11f));
+			Label(Jump.Min + FVector2D(46, 10), TEXT("Переместиться"), 12, bReady ? Night : Muted);
 		}
-
-		Box({780, 0}, {320, 680}, {0.008f, 0.022f, 0.047f});
-		Box({780, 0}, {1, 680}, Grid);
-		Label({810, 79}, TEXT("ТЕЛЕПОРТЫ"), 18, Cyan);
-		for (int32 I = 0; I < Ports.Num(); ++I)
-		{
-			const FMapBody& Body = Ports[I];
-			const AActor* Port = Body.Actor.Get();
-			if (!Port) continue;
-			const FVector2D Pos = ProjectBody(Port->GetActorLocation() - Center);
-			const bool bActive = Port == Selected.Get();
-			const bool bHere = IsHere(Port);
-			const FLinearColor Accent = bHere ? Cyan : bActive ? Gold : Muted;
-			Ring(Pos, 19, Accent);
-			Box(Pos - FVector2D(14), FVector2D(28), FLinearColor::White, Body.Tile);
-			Label(Pos + FVector2D(-8, -39), FString::Printf(TEXT("%02d"), I + 1), 10, Accent);
-			const FBox2D Bounds = Row(I);
-			Box(Bounds.Min, Bounds.GetSize(), bActive ? Grid : FLinearColor(0.013f, 0.037f, 0.069f));
-			Box(Bounds.Min, {3, Bounds.GetSize().Y}, Accent);
-			Box(Bounds.Min + FVector2D(13, 13), FVector2D(44), FLinearColor::White, Body.Tile);
-			Label(Bounds.Min + FVector2D(70, 11), Body.Label, 14, FLinearColor::White);
-			if (Pawn)
-			{
-				const double Km = FVector::Dist(Pawn->GetActorLocation(), Port->GetActorLocation()) / 100000;
-				Label(Bounds.Min + FVector2D(70, 39), bHere ? FString(TEXT("ВЫ ЗДЕСЬ")) : FString::Printf(TEXT("%.2f км"), Km), 11, Accent);
-			}
-		}
-		if (Pawn)
-		{
-			Ring(Player, 23, Cyan);
-			Line({Player, Player + FVector2D(0, 35), Player + FVector2D(16, 48)}, Cyan, 2);
-			Label(Player + FVector2D(20, 39), TEXT("ВЫ"), 13, Cyan);
-			Box(Player - FVector2D(4), FVector2D(8), Cyan);
-		}
-		const bool bReady = Selected.IsValid() && !IsHere(Selected.Get()) && !bPending && Pawn;
-		Box(JumpButton.Min, JumpButton.GetSize(), bReady ? Cyan : Grid);
-		Label({858, 556}, TEXT("ПЕРЕМЕСТИТЬСЯ"), 14, bReady ? Night : Muted);
-		Label({810, 614}, Status, 12, Muted);
 		return Layer;
 	}
 }
 
-TSharedRef<SWidget> ANextgenonePlayerController::ExtendMap(APlayerController* Owner, TSharedRef<SWidget> LocalMap)
+TSharedRef<SWidget> ANextgenonePlayerController::ExtendMap(UUILevelMapWidget* Map, TSharedRef<SWidget> LocalMap)
 {
-	auto* LocalController = Cast<ANextgenonePlayerController>(Owner);
-	if (!LocalController) return LocalMap;
-	TActorIterator<ANGSolarSystemGenerator> System(LocalController->GetWorld());
-	if (!System) return LocalMap;
-
-	TSharedPtr<SWidgetSwitcher> Views;
-	TSharedRef<SWidget> Chart = SNew(SBorder)
-		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Night).Padding(0)
-		[
-			SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
-			[SNew(SNGSolarChart, LocalController, System->GetActorLocation())]
-		];
-	SAssignNew(Views, SWidgetSwitcher)
-		+ SWidgetSwitcher::Slot()[Chart]
-		+ SWidgetSwitcher::Slot()[LocalMap];
+	auto* LocalController = Cast<ANextgenonePlayerController>(Map->GetOwningPlayer());
+	if (!LocalController || !TActorIterator<ANGSolarSystemGenerator>(LocalController->GetWorld())) return LocalMap;
+	Map->MaxMapBoundsWidth = FMath::Max(Map->MaxMapBoundsWidth, 70000000.f);
 	return SNew(SOverlay)
-		+ SOverlay::Slot()[Views.ToSharedRef()]
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(14)
-		[
-			SNew(SButton).ContentPadding(FMargin(18, 8))
-			.Text_Lambda([Views]()
-			{
-				return FText::FromString(Views->GetActiveWidgetIndex() == 0 ? TEXT("Локальная карта") : TEXT("Система и телепорты"));
-			})
-			.OnClicked_Lambda([Views]()
-			{
-				Views->SetActiveWidgetIndex(1 - Views->GetActiveWidgetIndex());
-				return FReply::Handled();
-			})
-		];
+		+ SOverlay::Slot()[LocalMap]
+		+ SOverlay::Slot()[SNew(SNGSolarChart, LocalController, Map)];
 }

@@ -39,7 +39,7 @@ TSharedRef<SWidget> UUILevelMapWidget::RebuildWidget()
 	{
 		auto* Markers = GetWorld()->GetSubsystem<UUIMarkerSubsystem>();
 		if (Markers && Markers->ExtendMap.IsBound())
-			return Markers->ExtendMap.Execute(GetOwningPlayer(), LocalMap);
+			return Markers->ExtendMap.Execute(this, LocalMap);
 	}
 	return LocalMap;
 }

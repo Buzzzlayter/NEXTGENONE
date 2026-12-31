@@ -127,6 +127,10 @@ void AUIMapCapture::CaptureNow()
 	}
 
 	TGuardValue<TObjectPtr<UTextureRenderTarget2D>> CaptureTarget(Capture->TextureTarget, MapRenderTarget);
+	const float FarPlane = FMath::Max(static_cast<float>(UE_FLOAT_HUGE_DISTANCE / 4.0), GetEffectiveCaptureDistance() * 2.5f);
+	TGuardValue<float> CaptureDepth(Capture->MaxViewDistanceOverride, FMath::Max(Capture->MaxViewDistanceOverride, FarPlane));
+	TGuardValue<FEngineShowFlags> CaptureFlags(Capture->ShowFlags, Capture->ShowFlags);
+	Capture->ShowFlags.SetAtmosphere(false);
 	Capture->CaptureScene();
 	bHasCapturedOnce = true;
 	++CaptureSerial;

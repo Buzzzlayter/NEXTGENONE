@@ -38,6 +38,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Map")
 	float GetCurrentMapBounds() const { return CurrentBoundsWidth; }
 
+	FORCEINLINE const FBox2d& GetVisibleMapUV() const { return MapUVRegion; }
+	FORCEINLINE const AUIMapCapture* GetMapSource() const { return MapSource.Get(); }
+	FORCEINLINE const UImage* GetMapImage() const { return MapImage.Get(); }
+
 	void RequestMapPingAtCenter();
 	FUIMapPingRequested OnMapPingRequested;
 
