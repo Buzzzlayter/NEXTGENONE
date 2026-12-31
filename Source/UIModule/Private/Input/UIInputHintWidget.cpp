@@ -103,19 +103,19 @@ TSharedRef<SWidget> UUIKeyHintWidget::RebuildWidget()
 		WidgetTree->RootWidget = Row;
 
 		KeyBorder = WidgetTree->ConstructWidget<UBorder>();
-		KeyBorder->SetBrushColor(FLinearColor(0.08f, 0.11f, 0.15f, 0.95f));
+		KeyBorder->SetBrushColor(KeyBackgroundKBM);
 		KeyBorder->SetPadding(FMargin(7.f, 2.f));
 		auto* BorderSlot = Row->AddChildToHorizontalBox(KeyBorder);
 		BorderSlot->SetVerticalAlignment(VAlign_Center);
 
 		KeyText = WidgetTree->ConstructWidget<UTextBlock>();
-		KeyText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 11));
-		KeyText->SetColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.96f, 1.f)));
+		KeyText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), KeyFontSize));
+		KeyText->SetColorAndOpacity(FSlateColor(KeyTextColor));
 		KeyBorder->SetContent(KeyText);
 
 		ActionLabel = WidgetTree->ConstructWidget<UTextBlock>();
-		ActionLabel->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 11));
-		ActionLabel->SetColorAndOpacity(FSlateColor(FLinearColor(0.76f, 0.84f, 0.9f)));
+		ActionLabel->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), LabelFontSize));
+		ActionLabel->SetColorAndOpacity(FSlateColor(LabelTextColor));
 		auto* LabelSlot = Row->AddChildToHorizontalBox(ActionLabel);
 		LabelSlot->SetVerticalAlignment(VAlign_Center);
 		LabelSlot->SetPadding(FMargin(5.f, 0.f, 0.f, 0.f));
@@ -247,9 +247,7 @@ void UUIKeyHintWidget::RefreshHint()
 	if (KeyBorder)
 	{
 		KeyBorder->SetVisibility(bHasKey ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-		KeyBorder->SetBrushColor(bGamepad
-			? FLinearColor(0.08f, 0.16f, 0.2f, 0.96f)
-			: FLinearColor(0.09f, 0.11f, 0.14f, 0.96f));
+		KeyBorder->SetBrushColor(bGamepad ? KeyBackgroundGamepad : KeyBackgroundKBM);
 	}
 	if (KeyText)
 	{
@@ -270,13 +268,13 @@ TSharedRef<SWidget> UUIInputHintsWidget::RebuildWidget()
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
 		BackgroundBorder = WidgetTree->ConstructWidget<UBorder>();
-		BackgroundBorder->SetBrushColor(FLinearColor(0.02f, 0.035f, 0.05f, 0.85f));
-		BackgroundBorder->SetPadding(FMargin(10.f, 6.f));
+		BackgroundBorder->SetBrushColor(BackgroundColor);
+		BackgroundBorder->SetPadding(ContainerPadding);
 		BackgroundBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
 		WidgetTree->RootWidget = BackgroundBorder;
 
 		FallbackWrapBox = WidgetTree->ConstructWidget<UWrapBox>();
-		FallbackWrapBox->SetInnerSlotPadding(FVector2D(12.f, 4.f));
+		FallbackWrapBox->SetInnerSlotPadding(ItemSpacing);
 		FallbackWrapBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		BackgroundBorder->SetContent(FallbackWrapBox);
 		HintsContainer = FallbackWrapBox;
@@ -310,7 +308,8 @@ void UUIInputHintsWidget::RefreshHints()
 	Container->ClearChildren();
 	UClass* ItemClass = HintWidgetClass ? HintWidgetClass.Get() : UUIKeyHintWidget::StaticClass();
 
-	for (const FUIInputHintEntry& Entry : Hints)
+	const TArray<FUIInputHintEntry>& ActiveHints = (!Hints.IsEmpty() || !HintSet) ? Hints : HintSet->Hints;
+	for (const FUIInputHintEntry& Entry : ActiveHints)
 	{
 		UUIKeyHintWidget* Item = CreateWidget<UUIKeyHintWidget>(this, ItemClass);
 		if (!Item) continue;
@@ -344,7 +343,14 @@ void UUIInputHintsMounterComponent::Enter()
 		{
 			HintsWidget->SetHintWidgetClass(HintWidgetClass);
 		}
-		HintsWidget->SetHints(Hints);
+		if (!Hints.IsEmpty())
+		{
+			HintsWidget->SetHints(Hints);
+		}
+		else if (HintSet)
+		{
+			HintsWidget->SetHints(HintSet->Hints);
+		}
 	}
 }
 

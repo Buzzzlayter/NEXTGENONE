@@ -103,7 +103,8 @@ TSharedRef<SWidget> UNGGameSettingsScreen::MakeSettingControl(UGameSetting& Sett
 	if (auto* Keyboard = Cast<UNGKeyboardSetting>(&Setting))
 	{
 		const auto Weak = MakeWeakObjectPtr(Keyboard);
-		UUIKeyHintWidget* Hint = CreateWidget<UUIKeyHintWidget>(this);
+		UClass* HintClass = KeyHintWidgetClass ? KeyHintWidgetClass.Get() : UUIKeyHintWidget::StaticClass();
+		UUIKeyHintWidget* Hint = CreateWidget<UUIKeyHintWidget>(this, HintClass);
 		KeyHintWidgets.Add(Hint);
 		Hint->SetKey(Keyboard->GetKey());
 		const auto WeakHint = MakeWeakObjectPtr(Hint);
@@ -187,6 +188,31 @@ TSharedRef<SWidget> UNGGameSettingsScreen::RebuildWidget()
 		return Super::RebuildWidget();
 	}
 
+	if (!ScreenHints)
+	{
+		ScreenHints = CreateWidget<UUIInputHintsWidget>(this);
+		if (ScreenHints)
+		{
+			if (KeyHintWidgetClass) ScreenHints->SetHintWidgetClass(KeyHintWidgetClass);
+			TArray<FUIInputHintEntry> Defaults;
+			{
+				FUIInputHintEntry Entry;
+				Entry.KeyboardFallbackKey = EKeys::LeftMouseButton;
+				Entry.GamepadFallbackKey = EKeys::Gamepad_FaceButton_Bottom;
+				Entry.Label = LOCTEXT("SettingsSelect", "Изменить");
+				Defaults.Add(Entry);
+			}
+			{
+				FUIInputHintEntry Entry;
+				Entry.KeyboardFallbackKey = EKeys::Escape;
+				Entry.GamepadFallbackKey = EKeys::Gamepad_FaceButton_Right;
+				Entry.Label = LOCTEXT("SettingsBack", "Назад");
+				Defaults.Add(Entry);
+			}
+			ScreenHints->SetHints(Defaults);
+		}
+	}
+
 	const auto Weak = MakeWeakObjectPtr(this);
 	return SNew(SBorder).Padding(20.f)
 	[
@@ -198,6 +224,10 @@ TSharedRef<SWidget> UNGGameSettingsScreen::RebuildWidget()
 			[
 				SAssignNew(SettingsRows, SVerticalBox)
 			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+		[
+			ScreenHints ? ScreenHints->TakeWidget() : SNullWidget::NullWidget
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
 		[

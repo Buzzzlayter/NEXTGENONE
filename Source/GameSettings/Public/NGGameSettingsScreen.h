@@ -5,6 +5,7 @@
 
 class UNGGameSettingRegistry;
 class UGameSetting;
+class UUIInputHintsWidget;
 class UUIKeyHintWidget;
 class SVerticalBox;
 
@@ -25,7 +26,12 @@ public:
 
 	UNGGameSettingRegistry* GetRegistry() const { return Registry; }
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
+	TSubclassOf<UUIKeyHintWidget> KeyHintWidgetClass;
+
 protected:
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Hints")
+	TObjectPtr<UUIInputHintsWidget> ScreenHints;
 	TSharedRef<SWidget> RebuildWidget() override;
 	void NativeConstruct() override;
 	void NativeDestruct() override;

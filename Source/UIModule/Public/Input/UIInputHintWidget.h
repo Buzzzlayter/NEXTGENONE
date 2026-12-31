@@ -3,6 +3,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Components/UIStateWidget.h"
 #include "Components/UIWidgetMounterComponent.h"
+#include "Engine/DataAsset.h"
 #include "Input/InputData.h"
 #include "InputCoreTypes.h"
 #include "UIInputHintWidget.generated.h"
@@ -43,6 +44,17 @@ struct UIMODULE_API FUIInputHintEntry
 	bool bHideIfUnbound = false;
 };
 
+/** Reusable DataAsset holding a screen's batch of input hints (e.g. Gameplay, Building, Inventory, Settings). */
+UCLASS(BlueprintType, DisplayName="Input Hint Set")
+class UIMODULE_API UUIInputHintSetDataAsset : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hints")
+	TArray<FUIInputHintEntry> Hints;
+};
+
 /** Universal keycap hint widget that tracks active input device (KBM vs Gamepad) and key rebinds. */
 UCLASS(Blueprintable, DisplayName="Key Hint")
 class UIMODULE_API UUIKeyHintWidget : public UUserWidget
@@ -81,6 +93,24 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hint")
 	FUIInputHintEntry Hint;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style")
+	FLinearColor KeyBackgroundKBM = FLinearColor(0.09f, 0.11f, 0.14f, 0.96f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style")
+	FLinearColor KeyBackgroundGamepad = FLinearColor(0.08f, 0.18f, 0.22f, 0.96f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style")
+	FLinearColor KeyTextColor = FLinearColor(0.92f, 0.96f, 1.f, 1.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style")
+	FLinearColor LabelTextColor = FLinearColor(0.76f, 0.84f, 0.9f, 1.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style", meta=(ClampMin="6", ClampMax="48"))
+	int32 KeyFontSize = 11;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style", meta=(ClampMin="6", ClampMax="48"))
+	int32 LabelFontSize = 11;
 
 	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Hint")
 	TObjectPtr<UBorder> KeyBorder;
@@ -133,7 +163,19 @@ protected:
 	TSubclassOf<UUIKeyHintWidget> HintWidgetClass;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
+	TObjectPtr<UUIInputHintSetDataAsset> HintSet;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
 	TArray<FUIInputHintEntry> Hints;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style")
+	FLinearColor BackgroundColor = FLinearColor(0.02f, 0.035f, 0.05f, 0.85f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style")
+	FMargin ContainerPadding = FMargin(10.f, 6.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style")
+	FVector2D ItemSpacing = FVector2D(12.f, 4.f);
 
 	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Hints")
 	TObjectPtr<UPanelWidget> HintsContainer;
@@ -158,6 +200,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
 	TSubclassOf<UUIKeyHintWidget> HintWidgetClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
+	TObjectPtr<UUIInputHintSetDataAsset> HintSet;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
 	TArray<FUIInputHintEntry> Hints;

@@ -5,6 +5,7 @@
 #include "Inventory/UIInventoryTypes.h"
 #include "UIInventoryWidget.generated.h"
 
+class UUIInputHintsWidget;
 class UUIInventorySlotsList;
 class UUIInventorySlotWidget;
 class UUIInventoryDragDropOperation;
@@ -27,6 +28,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category="Inventory") FText InventoryName;
 	UPROPERTY(BlueprintReadOnly, Category="Inventory") TArray<FUIInventorySlotData> SlotData;
 	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UUIInventorySlotsList> SlotsList;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Hints") TObjectPtr<UUIInputHintsWidget> ScreenHints;
 private:
 	TWeakObjectPtr<UObject> OperationHandler;
 	TWeakObjectPtr<UUIInventorySlotWidget> PressedSlot;

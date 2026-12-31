@@ -1,6 +1,7 @@
 #include "Gameplay/Input/NGCharacterInputComponent.h"
 #include "GameplayTags/NGGameplayTags.h"
 #include "Gameplay/Building/NGBuildComponent.h"
+#include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildTags.h"
 #include "Gameplay/Character/NextgenoneCharacter.h"
 
@@ -13,6 +14,37 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 
+namespace
+{
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildCamera, "Input.Build.Camera");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildClockwise, "Input.Build.Clockwise");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildLower, "Input.Build.Lower");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildModifier, "Input.Build.Modifier");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildNextCandidate, "Input.Build.NextCandidate");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildPreviousCandidate, "Input.Build.PreviousCandidate");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildRaise, "Input.Build.Raise");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildReverse, "Input.Build.Reverse");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildSnap, "Input.Build.Snap");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildStep, "Input.Build.Step");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildWheel, "Input.Build.Wheel");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildDemolish, "Input.Build.Demolish");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildNextBlueprint, "Input.Build.NextBlueprint");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(BuildUndo, "Input.Build.Undo");
+
+	ENGBuildCamera GetCameraPreset(const AALSBaseCharacter& Pawn)
+	{
+		if (Pawn.GetViewMode() == EALSViewMode::FirstPerson) return ENGBuildCamera::FirstPerson;
+		return Pawn.IsRightShoulder() ? ENGBuildCamera::RightShoulder : ENGBuildCamera::LeftShoulder;
+	}
+
+	void ApplyCameraPreset(AALSBaseCharacter& Pawn, ENGBuildCamera Preset)
+	{
+		if (Preset == ENGBuildCamera::KeepCurrent) return;
+		if (Preset != ENGBuildCamera::FirstPerson) Pawn.SetRightShoulder(Preset == ENGBuildCamera::RightShoulder);
+		Pawn.SetViewMode(Preset == ENGBuildCamera::FirstPerson ? EALSViewMode::FirstPerson : EALSViewMode::ThirdPerson);
+	}
+}
+
 void UNGCharacterInputComponent::BindInputPolicy()
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());
@@ -20,12 +52,20 @@ void UNGCharacterInputComponent::BindInputPolicy()
 	UPlayerInputSubsystem* Input = PC && PC->GetLocalPlayer() ? PC->GetLocalPlayer()->GetSubsystem<UPlayerInputSubsystem>() : nullptr;
 	if (!Input) return;
 	LocalInput = Input;
+	if (const auto* Character = Cast<ANextgenoneCharacter>(Pawn))
+	{
+		Character->Building->OnBuildStateChanged.AddUniqueDynamic(this, &ThisClass::BuildStateChanged);
+		BuildStateChanged();
+	}
 	Input->OnGameplayInputBlockedChanged.AddUniqueDynamic(this, &ThisClass::GameplayBlocked);
 	GameplayBlocked(Input->IsGameplayInputBlocked());
 }
 
 void UNGCharacterInputComponent::UnbindInputPolicy()
 {
+	if (const auto* Character = Cast<ANextgenoneCharacter>(GetOwner()))
+		Character->Building->OnBuildStateChanged.RemoveDynamic(this, &ThisClass::BuildStateChanged);
+	RestoreCamera();
 	CancelPendingDash();
 	CancelBuildPlacement();
 	if (UPlayerInputSubsystem* Input = LocalInput.Get())
@@ -33,6 +73,54 @@ void UNGCharacterInputComponent::UnbindInputPolicy()
 		Input->OnGameplayInputBlockedChanged.RemoveDynamic(this, &ThisClass::GameplayBlocked);
 	}
 	LocalInput.Reset();
+}
+
+void UNGCharacterInputComponent::BuildStateChanged()
+{
+	auto* Character = Cast<ANextgenoneCharacter>(GetOwner());
+	if (!Character || !Character->IsLocallyControlled() || !Character->Building->IsBuilding())
+	{
+		CancelBuildPlacement();
+		RestoreCamera();
+		WheelRemainder = 0.f;
+		return;
+	}
+	if (!SavedCamera.IsSet())
+	{
+		SavedCamera = GetCameraPreset(*Character);
+		bSavedRightShoulder = Character->IsRightShoulder();
+		if (PreferredBuildCamera.IsSet()) ApplyCameraPreset(*Character, PreferredBuildCamera.GetValue());
+	}
+	const auto* Block = Character->Building->GetSelectedBlueprint();
+	const auto Preset = Block ? Block->CameraPreset : ENGBuildCamera::KeepCurrent;
+	if (LastForcedCamera.IsSet() && LastForcedCamera.GetValue() == Preset) return;
+	LastForcedCamera = Preset;
+	ApplyCameraPreset(*Character, Preset);
+}
+
+void UNGCharacterInputComponent::RestoreCamera()
+{
+	if (!SavedCamera.IsSet()) return;
+	if (auto* Character = Cast<ANextgenoneCharacter>(GetOwner()); Character && Character->IsLocallyControlled())
+	{
+		Character->SetRightShoulder(bSavedRightShoulder);
+		ApplyCameraPreset(*Character, SavedCamera.GetValue());
+	}
+	SavedCamera.Reset();
+	LastForcedCamera.Reset();
+}
+
+void UNGCharacterInputComponent::CycleBuildCamera()
+{
+	auto* Character = Cast<ANextgenoneCharacter>(GetOwner());
+	if (!Character || !Character->Building->IsBuilding()) return;
+	switch (GetCameraPreset(*Character))
+	{
+	case ENGBuildCamera::RightShoulder: PreferredBuildCamera = ENGBuildCamera::LeftShoulder; break;
+	case ENGBuildCamera::LeftShoulder: PreferredBuildCamera = ENGBuildCamera::FirstPerson; break;
+	default: PreferredBuildCamera = ENGBuildCamera::RightShoulder; break;
+	}
+	ApplyCameraPreset(*Character, PreferredBuildCamera.GetValue());
 }
 
 void UNGCharacterInputComponent::GameplayBlocked(bool bBlocked)
@@ -60,6 +148,58 @@ void UNGCharacterInputComponent::HandleNativeInput_Implementation(FGameplayTag T
 	if (Phase == ETriggerEvent::Triggered) ActivatedNativeActions.Add(Tag);
 	if (bReleased) ActivatedNativeActions.Remove(Tag);
 	if (!Pawn) return;
+	if (Tag == TAG_NGBuildInputPlace)
+	{
+		if (bStarted) StartBuildPlacement();
+		else if (bReleased) CancelBuildPlacement();
+		return;
+	}
+	if (Tag == BuildModifier) return;
+	if (const auto* Character = Cast<ANextgenoneCharacter>(Pawn); Character && Character->Building->IsBuilding())
+	{
+		auto* Building = Character->Building.Get();
+		if (Tag == BuildWheel)
+		{
+			if (Phase == ETriggerEvent::Triggered && Value.GetValueType() == EInputActionValueType::Axis1D)
+			{
+				WheelRemainder += Value.Get<float>();
+				const int32 Steps = FMath::TruncToInt(WheelRemainder);
+				WheelRemainder -= Steps;
+				if (Steps) Building->RotateBlock(FMath::Clamp(Steps, -24, 24));
+			}
+			return;
+		}
+		if (bStarted)
+		{
+			if (Tag == BuildCamera) { CycleBuildCamera(); return; }
+			if (Tag == BuildSnap)
+			{
+				const APlayerController* PC = Cast<APlayerController>(Pawn->GetController());
+				const bool bGamepad = LocalInput.IsValid() && LocalInput->IsGamepad();
+				if (!bGamepad && PC && PC->IsInputKeyDown(EKeys::RightMouseButton))
+				{
+					OnBuildCatalogRequested.Broadcast();
+					return;
+				}
+				Building->ToggleSnapping();
+				return;
+			}
+			if (Tag == BuildStep) { Building->CycleRotationStep(); return; }
+			if (Tag == BuildRaise || Tag == BuildLower) { Building->ShiftBlock(Tag == BuildRaise ? 1 : -1); return; }
+			if (Tag == BuildNextCandidate || Tag == BuildPreviousCandidate)
+			{
+				Building->CycleCandidate(Tag == BuildNextCandidate ? 1 : -1);
+				return;
+			}
+			if (Tag == BuildClockwise || Tag == BuildReverse)
+			{
+				const int32 Direction = Tag == BuildClockwise ? 1 : -1;
+				if (ActivatedNativeActions.Contains(BuildModifier)) Building->ShiftBlock(Direction);
+				else Building->RotateBlock(Direction);
+				return;
+			}
+		}
+	}
 	if (Tag == TAG_NGBuildInputCatalog)
 	{
 		if (bStarted) OnBuildCatalogRequested.Broadcast();
@@ -111,13 +251,20 @@ void UNGCharacterInputComponent::HandleNativeInput_Implementation(FGameplayTag T
 
 void UNGCharacterInputComponent::DispatchAbilityPress(UNGAbilitySystemComponent& ASC, FGameplayTag Tag)
 {
-	if (Tag == TAG_InputPrimary)
+	const auto* Character = Cast<ANextgenoneCharacter>(GetOwner());
+	if (Character && Character->Building->IsBuilding())
 	{
-		const auto* Character = Cast<ANextgenoneCharacter>(GetOwner());
-		if (Character && Character->Building->IsBuilding())
+		if (Tag == TAG_InputPrimary) { StartBuildPlacement(); return; }
+		if (Tag == TAG_NGInputAim) { OnBuildCatalogRequested.Broadcast(); return; }
+		if (Tag == BuildDemolish)
 		{
-			ASC.TryActivateAbilityByInputTag(TAG_NGBuildInputPlace);
-			GetWorld()->GetTimerManager().SetTimer(BuildRepeatTimer, this, &ThisClass::RepeatBuildPlacement, .15f, true, .35f);
+			if (ActivatedNativeActions.Contains(BuildModifier)) ASC.TryActivateAbilityByInputTag(BuildUndo);
+			else Character->Building->RequestDemolish();
+			return;
+		}
+		if (Tag == BuildNextBlueprint && ActivatedNativeActions.Contains(BuildModifier))
+		{
+			Character->Building->CycleRotationStep();
 			return;
 		}
 	}
@@ -137,22 +284,33 @@ void UNGCharacterInputComponent::DispatchAbilityPress(UNGAbilitySystemComponent&
 	}
 }
 
+void UNGCharacterInputComponent::StartBuildPlacement()
+{
+	const auto* Character = Cast<ANextgenoneCharacter>(GetOwner());
+	if (!Character || !Character->Building->IsBuilding() || !CanProcessInput()) return;
+	Character->Building->RequestPlace();
+	GetWorld()->GetTimerManager().SetTimer(BuildRepeatTimer, this, &ThisClass::RepeatBuildPlacement, .15f, true, .35f);
+}
+
 void UNGCharacterInputComponent::RepeatBuildPlacement()
 {
 	const auto* Character = Cast<ANextgenoneCharacter>(GetOwner());
 	auto* ASC = GetInputASC();
-	if (!Character || !Character->Building->IsBuilding() || !CanProcessInput() || !IsAbilityInputHeld(TAG_InputPrimary)
+	if (!Character || !Character->Building->IsBuilding() || !CanProcessInput()
+		|| (!IsAbilityInputHeld(TAG_InputPrimary) && !ActivatedNativeActions.Contains(TAG_NGBuildInputPlace))
 		|| !ASC || ASC->GetAvatarActor() != Character)
 	{
 		CancelBuildPlacement();
 		return;
 	}
-	if (Character->Building->HasValidPlacement()) ASC->TryActivateAbilityByInputTag(TAG_NGBuildInputPlace);
+	Character->Building->RequestPlace(true);
 }
 
 void UNGCharacterInputComponent::CancelBuildPlacement()
 {
 	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(BuildRepeatTimer);
+	if (const auto* Character = Cast<ANextgenoneCharacter>(GetOwner()); Character && Character->Building)
+		Character->Building->EndPlacement();
 }
 
 void UNGCharacterInputComponent::DispatchDash()

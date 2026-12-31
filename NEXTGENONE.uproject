@@ -98,6 +98,10 @@
 		{
 			"Name": "NextGenOneTests",
 			"Enabled": true
+		},
+		{
+			"Name": "DynamicItemCapture",
+			"Enabled": true
 		}
 	]
 }

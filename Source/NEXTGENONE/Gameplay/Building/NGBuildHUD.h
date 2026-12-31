@@ -1,89 +1,60 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
-#include "Components/Button.h"
 #include "Components/UIWidgetMounterComponent.h"
 #include "Input/UIInputHintWidget.h"
 #include "NGBuildHUD.generated.h"
 
+class UImage;
 class UTextBlock;
+class UNGBuildBlockPickerWidget;
 class UNGBuildComponent;
 class UNGBuildDefinition;
 class UNGCharacterInputComponent;
 class UCanvasPanelSlot;
-class UComboBoxString;
-class UEditableTextBox;
-class UPlayerInputSubsystem;
-class UScrollBox;
-class UWidgetSwitcher;
 
-UCLASS()
-class UNGBuildCatalogButton : public UButton
-{
-	GENERATED_BODY()
-
-public:
-	void Bind(FSimpleDelegate Action);
-
-private:
-	UFUNCTION() void Activate();
-	FSimpleDelegate ClickAction;
-};
-
-UCLASS(Blueprintable)
+/** Active Construction HUD widget showing selected block icon/name, placement state, brush telemetry, and input hints. */
+UCLASS(Blueprintable, DisplayName="Build Status Panel")
 class NEXTGENONE_API UNGBuildPanel : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
-	void OpenCatalog();
-	void RefreshCatalog();
-	void CloseCatalog();
-	void SetHintDefinitions(const TArray<FUIInputHintEntry>& InBuildHints, const TArray<FUIInputHintEntry>& InCatalogHints,
-		TSubclassOf<UUIKeyHintWidget> InHintWidgetClass);
+	void SetHintDefinitions(const TArray<FUIInputHintEntry>& InBuildHints, TSubclassOf<UUIKeyHintWidget> InHintWidgetClass);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
-	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
-	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
-	virtual void NativeDestruct() override;
 
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> BlueprintText;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> PlacementText;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> BrushText;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UUIInputHintsWidget> ControlsHints;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UUIInputHintsWidget> CatalogHints;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> NoResults;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UWidgetSwitcher> Views;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UEditableTextBox> Search;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UComboBoxString> Categories;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UScrollBox> Entries;
-	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UButton> CloseButton;
+	UFUNCTION(BlueprintImplementableEvent, Category="Building|UI")
+	void OnSelectedBlueprintChanged(const UNGBuildDefinition* NewDefinition);
+
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Building|UI")
+	TObjectPtr<UImage> SelectedBlockIcon;
+
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Building|UI")
+	TObjectPtr<UTextBlock> BlueprintText;
+
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Building|UI")
+	TObjectPtr<UTextBlock> PlacementText;
+
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Building|UI")
+	TObjectPtr<UTextBlock> BrushText;
+
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Building|UI")
+	TObjectPtr<UUIInputHintsWidget> ControlsHints;
 
 private:
-	void BuildCatalog();
-	void FocusCatalogEntry(int32 Index);
-	void SelectBlueprint(const UNGBuildDefinition* Definition);
-	UFUNCTION() void SearchChanged(const FText& SearchText);
-	UFUNCTION() void CategoryChanged(FString Category, ESelectInfo::Type Selection);
-	UFUNCTION() void CloseClicked();
-
 	UPROPERTY(Transient) TObjectPtr<UCanvasPanelSlot> PanelSlot;
-	UPROPERTY(Transient) TArray<TObjectPtr<UNGBuildDefinition>> Catalog;
-
-	TWeakObjectPtr<UNGBuildComponent> CatalogSource;
-	TWeakObjectPtr<UPlayerInputSubsystem> CatalogInput;
+	TWeakObjectPtr<const UNGBuildDefinition> LastDefinition;
 	TArray<FUIInputHintEntry> CustomBuildHints;
-	TArray<FUIInputHintEntry> CustomCatalogHints;
 	TSubclassOf<UUIKeyHintWidget> HintWidgetClass;
 	bool bHintsInitialized = false;
-	int32 SelectedRow = 0;
 	FIntVector4 LastBrush = FIntVector4(-1, -1, -1, -1);
 	FIntPoint LastSnap = FIntPoint(-1, -1);
-	FGuid CatalogPolicy;
 };
 
+/** Mounts the Construction HUD panel and manages the RMB Block Selection Picker overlay/placeholder. */
 UCLASS(Blueprintable, EditInlineNew, DisplayName="Construction Panel")
 class NEXTGENONE_API UNGBuildHUD : public UUIWidgetMounterComponent
 {
@@ -94,6 +65,15 @@ public:
 	virtual void Enter() override;
 	virtual void Exit(FName Event) override;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Block Picker")
+	TSubclassOf<UNGBuildBlockPickerWidget> BlockPickerWidgetClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Block Picker")
+	FGameplayTag BlockPickerPlaceholderID;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Block Picker")
+	ELayoutLayer BlockPickerLayer = ELayoutLayer::Popup;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
 	TSubclassOf<UUIKeyHintWidget> HintWidgetClass;
 
@@ -101,13 +81,18 @@ public:
 	TArray<FUIInputHintEntry> BuildHints;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
-	TArray<FUIInputHintEntry> CatalogHints;
+	TArray<FUIInputHintEntry> PickerHints;
 
 private:
 	UFUNCTION() void PawnChanged(APawn* Previous, APawn* Current);
 	UFUNCTION() void RefreshPanel();
-	void OpenCatalog();
+	void ToggleBlockPicker();
+	void CloseBlockPicker();
+
 	TWeakObjectPtr<APlayerController> BoundController;
 	TWeakObjectPtr<UNGBuildComponent> Building;
 	TWeakObjectPtr<UNGCharacterInputComponent> CharacterInput;
+
+	UPROPERTY(Transient) TObjectPtr<UNGBuildBlockPickerWidget> BlockPicker;
+	UPROPERTY(Transient) TObjectPtr<UUILayoutTemplate> PickerLayout;
 };
