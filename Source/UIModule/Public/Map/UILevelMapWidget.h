@@ -35,16 +35,31 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Map")
 	void CenterOnPlayer();
 
+	UFUNCTION(BlueprintPure, Category = "Map")
+	float GetCurrentMapBounds() const { return CurrentBoundsWidth; }
+
 	void RequestMapPingAtCenter();
 	FUIMapPingRequested OnMapPingRequested;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
 	bool bFollowLocalPlayer = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "500.0", ClampMax = "500000.0"))
-	float DefaultMapBoundsWidth = 14000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "500.0", ClampMax = "50000000.0"))
+	float MinMapBoundsWidth = 2500.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "500.0", ClampMax = "200000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "500.0", ClampMax = "50000000.0"))
+	float DefaultMapBoundsWidth = 22000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "500.0", ClampMax = "50000000.0"))
+	float MaxMapBoundsWidth = 6000000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "1.05", ClampMax = "4.0"))
+	float ScrollZoomStep = 1.65f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "1.0", ClampMax = "60.0"))
+	float ZoomInterpSpeed = 16.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "500.0", ClampMax = "20000000.0"))
 	float DefaultCaptureDistance = 8000.f;
 
 protected:
@@ -61,6 +76,7 @@ private:
 	void RequestMapPing(const FVector2D& ViewPosition);
 	void ZoomMapAt(double ZoomDelta, const FVector2D& ViewAnchor);
 	void UpdateMapView();
+	void RefreshVisibleMarkers();
 	void MountOrUpdateMarker(UUIMarkerModel* Model, EUIMarkerSurface Surface, bool bPresentationChanged);
 	void DemountMarker(FGuid Id, EUIMarkerSurface Surface);
 
@@ -79,8 +95,9 @@ private:
 	TWeakObjectPtr<AUIMapCapture> MapSource;
 	TWeakObjectPtr<UUIMarkerObserver> MarkerObserver;
 	FBox2d MapUVRegion{ForceInit};
-	FVector2D MapCenterUV{0.5, 0.5};
-	double Zoom = 1.0;
+	FVector WorldPanOffset = FVector::ZeroVector;
+	float CurrentBoundsWidth = 22000.f;
+	float TargetBoundsWidth = 22000.f;
 	uint32 LastCaptureSerial = 0;
 	bool bSpawnedTransientCapture = false;
 
