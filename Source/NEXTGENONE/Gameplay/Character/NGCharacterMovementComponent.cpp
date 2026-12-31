@@ -176,7 +176,20 @@ FNetworkPredictionData_Client* UNGCharacterMovementComponent::GetPredictionData_
 
 void UNGCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
+	const bool bHadLocalGravityFrame = bUseLocalGravityFrame;
 	UpdateLocalGravity();
+	if ((bUseLocalGravityFrame || bHadLocalGravityFrame) && HasValidData() && (IsMovingOnGround() || IsFalling()))
+	{
+		const FQuat CapsuleRotation = UpdatedComponent->GetComponentQuat();
+		const FVector CapsuleUp = CapsuleRotation.GetUpVector();
+		const FVector GravityUp = -GetGravityDirection();
+		if (!CapsuleUp.Equals(GravityUp, UE_KINDA_SMALL_NUMBER))
+		{
+			const FQuat AlignedRotation = FQuat::FindBetweenNormals(CapsuleUp, GravityUp) * CapsuleRotation;
+			MoveUpdatedComponent(FVector::ZeroVector, AlignedRotation, false);
+			bForceNextFloorCheck = true;
+		}
+	}
 	if (!bReplaySettings)
 	{
 		MoveSettings = ContextSettings;
