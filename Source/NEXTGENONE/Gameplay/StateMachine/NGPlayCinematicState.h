@@ -62,4 +62,5 @@ private:
 	FName PendingResult;
 	bool bRunning = false;
 	bool bAvatarInvalidated = false;
+	bool bStoppedPending = false;
 };
