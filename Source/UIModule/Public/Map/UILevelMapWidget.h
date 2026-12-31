@@ -26,8 +26,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Map")
 	void ZoomMap(double ZoomDelta);
 
+	UFUNCTION(BlueprintCallable, Category = "Map")
+	void SetMapBounds(float NewWidth);
+
+	UFUNCTION(BlueprintCallable, Category = "Map")
+	void ExpandMapBounds(float DeltaWidth);
+
+	UFUNCTION(BlueprintCallable, Category = "Map")
+	void CenterOnPlayer();
+
 	void RequestMapPingAtCenter();
 	FUIMapPingRequested OnMapPingRequested;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map")
+	bool bFollowLocalPlayer = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "500.0", ClampMax = "500000.0"))
+	float DefaultMapBoundsWidth = 14000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Map", meta = (ClampMin = "500.0", ClampMax = "200000.0"))
+	float DefaultCaptureDistance = 8000.f;
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -63,6 +81,8 @@ private:
 	FBox2d MapUVRegion{ForceInit};
 	FVector2D MapCenterUV{0.5, 0.5};
 	double Zoom = 1.0;
+	uint32 LastCaptureSerial = 0;
+	bool bSpawnedTransientCapture = false;
 
 	UPROPERTY(Transient)
 	TMap<FGuid, TObjectPtr<UUIMarkerWidget>> MountedMarkers;

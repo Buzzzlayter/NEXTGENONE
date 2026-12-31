@@ -8,6 +8,7 @@
 #include "Components/OverlaySlot.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Map/UIMapCapture.h"
@@ -45,12 +46,41 @@ void UUILevelMapWidget::NativeConstruct()
 	MapImage->SetBrushResourceObject(nullptr);
 	for (TActorIterator<AUIMapCapture> It(World); It; ++It)
 	{
-		auto* Texture = It->GetOrCaptureMap();
-		if (!Texture) continue;
 		MapSource = *It;
-		MapImage->SetBrushResourceObject(Texture);
-		MapImage->SetVisibility(ESlateVisibility::Visible);
 		break;
+	}
+	if (!MapSource.IsValid())
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AUIMapCapture* TransientCapture = World->SpawnActor<AUIMapCapture>(Params))
+		{
+			TransientCapture->bFollowLocalPlayer = bFollowLocalPlayer;
+			TransientCapture->CaptureDistance = DefaultCaptureDistance;
+			TransientCapture->MapBoundsWidth = DefaultMapBoundsWidth;
+			MapSource = TransientCapture;
+			bSpawnedTransientCapture = true;
+		}
+	}
+
+	if (AUIMapCapture* Source = MapSource.Get())
+	{
+		if (bFollowLocalPlayer)
+		{
+			Source->bFollowLocalPlayer = true;
+			Source->UpdateForPawn(GetOwningPlayerPawn(), true);
+		}
+		if (UTextureRenderTarget2D* Texture = Source->GetOrCaptureMap())
+		{
+			MapImage->SetBrushResourceObject(Texture);
+			MapImage->SetVisibility(ESlateVisibility::Visible);
+			LastCaptureSerial = Source->GetCaptureSerial();
+		}
+		else
+		{
+			MapSource.Reset();
+		}
 	}
 	if (!MapSource.IsValid() || !MarkerCanvas) return;
 	MarkerCanvas->SetClipping(EWidgetClipping::ClipToBounds);
@@ -63,17 +93,38 @@ void UUILevelMapWidget::NativeConstruct()
 	MarkerObserver = Observer;
 	Observer->OnMarkerVisible.AddUObject(this, &ThisClass::MountOrUpdateMarker);
 	Observer->OnMarkerHidden.AddUObject(this, &ThisClass::DemountMarker);
+
+	UpdateMapView();
+	for (UUIMarkerModel* Model : Observer->GetVisibleMarkers(EUIMarkerSurface::Map))
+	{
+		MountOrUpdateMarker(Model, EUIMarkerSurface::Map, false);
+	}
 }
 
 void UUILevelMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (AUIMapCapture* Source = MapSource.Get())
+	{
+		if (Source->bFollowLocalPlayer && Source->UpdateForPawn(GetOwningPlayerPawn()))
+		{
+			if (UTextureRenderTarget2D* Texture = Source->GetOrCaptureMap())
+			{
+				MapImage->SetBrushResourceObject(Texture);
+			}
+			if (Zoom <= 1.01)
+			{
+				MapCenterUV = FVector2D(0.5, 0.5);
+			}
+		}
+	}
 	UpdateMapView();
 }
 
 void UUILevelMapWidget::UpdateMapView()
 {
-	if (!MapSource.IsValid() || !MapImage) return;
+	const AUIMapCapture* Source = MapSource.Get();
+	if (!Source || !MapImage) return;
 
 	const FVector2D Size = MapImage->GetCachedGeometry().GetLocalSize();
 	if (Size.X <= 0.0 || Size.Y <= 0.0) return;
@@ -85,9 +136,12 @@ void UUILevelMapWidget::UpdateMapView()
 	MapCenterUV.X = FMath::Clamp(MapCenterUV.X, HalfSize.X, MaxCenter.X);
 	MapCenterUV.Y = FMath::Clamp(MapCenterUV.Y, HalfSize.Y, MaxCenter.Y);
 
+	const uint32 CurrentSerial = Source->GetCaptureSerial();
 	const FBox2d NewRegion(MapCenterUV - HalfSize, MapCenterUV + HalfSize);
-	if (MapUVRegion.bIsValid && NewRegion.Min.Equals(MapUVRegion.Min) && NewRegion.Max.Equals(MapUVRegion.Max)) return;
+	const bool bRegionUnchanged = MapUVRegion.bIsValid && NewRegion.Min.Equals(MapUVRegion.Min) && NewRegion.Max.Equals(MapUVRegion.Max);
+	if (bRegionUnchanged && LastCaptureSerial == CurrentSerial) return;
 
+	LastCaptureSerial = CurrentSerial;
 	MapUVRegion = NewRegion;
 	FSlateBrush Brush = MapImage->GetBrush();
 	Brush.SetUVRegion(MapUVRegion);
@@ -96,6 +150,37 @@ void UUILevelMapWidget::UpdateMapView()
 	if (LocalPing) MountOrUpdateMarker(LocalPing.Get(), EUIMarkerSurface::Map, false);
 	if (const auto* Observer = MarkerObserver.Get())
 		for (auto* Model : Observer->GetVisibleMarkers(EUIMarkerSurface::Map)) MountOrUpdateMarker(Model, EUIMarkerSurface::Map, false);
+}
+
+void UUILevelMapWidget::SetMapBounds(float NewWidth)
+{
+	if (AUIMapCapture* Source = MapSource.Get())
+	{
+		Source->SetMapBounds(NewWidth);
+		Source->UpdateForPawn(GetOwningPlayerPawn(), true);
+		if (UTextureRenderTarget2D* Texture = Source->GetOrCaptureMap())
+		{
+			MapImage->SetBrushResourceObject(Texture);
+		}
+		UpdateMapView();
+	}
+}
+
+void UUILevelMapWidget::ExpandMapBounds(float DeltaWidth)
+{
+	if (const AUIMapCapture* Source = MapSource.Get())
+	{
+		SetMapBounds(Source->GetMapBounds() + DeltaWidth);
+	}
+}
+
+void UUILevelMapWidget::CenterOnPlayer()
+{
+	const AUIMapCapture* Source = MapSource.Get();
+	const APawn* Pawn = GetOwningPlayerPawn();
+	if (!Source || !Pawn) return;
+	MapCenterUV = Source->WorldToMapUV(Pawn->GetActorLocation());
+	UpdateMapView();
 }
 
 void UUILevelMapWidget::PanMap(FVector2D ViewDelta)
@@ -217,6 +302,15 @@ void UUILevelMapWidget::NativeDestruct()
 		Observer->OnMarkerHidden.RemoveAll(this);
 	}
 	MarkerObserver.Reset();
+	if (bSpawnedTransientCapture)
+	{
+		if (AUIMapCapture* TransientCapture = MapSource.Get())
+		{
+			TransientCapture->Destroy();
+		}
+	}
+	bSpawnedTransientCapture = false;
+	LastCaptureSerial = 0;
 	MapSource.Reset();
 	MapUVRegion.Init();
 	LocalPing = nullptr;
