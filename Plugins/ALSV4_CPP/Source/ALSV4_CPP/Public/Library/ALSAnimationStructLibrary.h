@@ -464,6 +464,12 @@ struct FALSAnimConfiguration
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ALS|Main Configuration")
 	float GroundedLeanInterpSpeed = 4.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ALS|Main Configuration", Meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float GroundedForwardLeanScale = 0.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ALS|Main Configuration", Meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SprintImpulseLeanScale = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ALS|Main Configuration")
 	float InAirLeanInterpSpeed = 4.0f;
 

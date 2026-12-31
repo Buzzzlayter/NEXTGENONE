@@ -665,11 +665,24 @@ void UALSCharacterAnimInstance::UpdateMovementValues(float DeltaSeconds)
 	// Set the Diagonal Scale Amount.
 	Grounded.DiagonalScaleAmount = CalculateDiagonalScaleAmount();
 
-	// Set the Relative Acceleration Amount and Interp the Lean Amount.
-	RelativeAccelerationAmount = CalculateRelativeAccelerationAmount();
-	LeanAmount.LR = FMath::FInterpTo(LeanAmount.LR, RelativeAccelerationAmount.Y, DeltaSeconds,
+	const FVector RawRelativeAcceleration = CalculateRelativeAccelerationAmount();
+	const float SprintImpulseScale = FMath::IsFinite(Config.SprintImpulseLeanScale)
+		? FMath::Clamp(Config.SprintImpulseLeanScale, 0.0f, 1.0f)
+		: 0.0f;
+	const float ForwardLeanScale = FMath::IsFinite(Config.GroundedForwardLeanScale)
+		? FMath::Clamp(Config.GroundedForwardLeanScale, 0.0f, 1.0f)
+		: 0.0f;
+	RelativeAccelerationAmount = RawRelativeAcceleration;
+	if (RelativeAccelerationAmount.X > 0.0f)
+	{
+		RelativeAccelerationAmount.X *= SprintImpulseScale;
+	}
+	const float TargetLeanFB = RawRelativeAcceleration.X > 0.0f
+		? RawRelativeAcceleration.X * ForwardLeanScale
+		: RawRelativeAcceleration.X;
+	LeanAmount.LR = FMath::FInterpTo(LeanAmount.LR, RawRelativeAcceleration.Y, DeltaSeconds,
 	                                 Config.GroundedLeanInterpSpeed);
-	LeanAmount.FB = FMath::FInterpTo(LeanAmount.FB, RelativeAccelerationAmount.X, DeltaSeconds,
+	LeanAmount.FB = FMath::FInterpTo(LeanAmount.FB, TargetLeanFB, DeltaSeconds,
 	                                 Config.GroundedLeanInterpSpeed);
 
 	// Set the Walk Run Blend
