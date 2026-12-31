@@ -73,8 +73,10 @@ protected:
 private:
 	UFUNCTION() void HandleClicked();
 	UFUNCTION() void HandleHovered();
+	void ApplyCardVisuals();
 
 	TWeakObjectPtr<const UNGBuildDefinition> Definition;
+	bool bSelected = false;
 };
 
 /** Helper button for category tabs and quick actions inside the Block Picker. */
@@ -186,6 +188,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UNGBuildDefinition>> Catalog;
 	TArray<FString> CategoryNames;
 	FString ActiveCategory;
+	TWeakObjectPtr<const UNGBuildDefinition> PendingPreview;
 	TWeakObjectPtr<UNGBuildComponent> Building;
 	TWeakObjectPtr<UPlayerInputSubsystem> InputSubsystem;
 	FGuid PickerPolicy;

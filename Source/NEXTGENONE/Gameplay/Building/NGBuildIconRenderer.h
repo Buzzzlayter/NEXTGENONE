@@ -5,10 +5,11 @@
 #include "NGBuildIconRenderer.generated.h"
 
 class ADynamicItemCaptureActor;
+class UDirectionalLightComponent;
 class UImage;
 class UMaterialInstanceDynamic;
-class UMaterialInterface;
 class UStaticMeshComponent;
+class UTexture2D;
 class UTextureRenderTarget2D;
 class UNGBuildDefinition;
 
@@ -16,6 +17,9 @@ USTRUCT(BlueprintType)
 struct FNGBuildRenderedIcon
 {
 	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Building|Icons")
+	TObjectPtr<UTexture2D> IconTexture = nullptr;
 
 	UPROPERTY(BlueprintReadOnly, Category="Building|Icons")
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
@@ -26,7 +30,7 @@ struct FNGBuildRenderedIcon
 
 /**
  * Renders and caches 3D studio icons for UNGBuildDefinition assets using DynamicItemCapture.
- * Supports single-part and multi-part building elements with automatic framing.
+ * Supports single-part and multi-part building elements with automatic framing and alpha cutout.
  */
 UCLASS()
 class NEXTGENONE_API UNGBuildIconRenderer : public UWorldSubsystem
@@ -55,12 +59,19 @@ public:
 private:
 	ADynamicItemCaptureActor* EnsureCaptureStudio();
 	void DestroyCaptureStudio();
+	bool CaptureDefinitionPixels(const UNGBuildDefinition* Definition, TArray<FColor>& OutPixels);
 
 	UPROPERTY(Transient)
 	TObjectPtr<ADynamicItemCaptureActor> CaptureStudio;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> IconMaterial;
+	TObjectPtr<UDirectionalLightComponent> FillLight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> ColorRT;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> DepthRT;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> PartPool;

@@ -91,31 +91,39 @@ void UNGBuildBlockCardWidget::NativeConstruct()
 		SelectButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleClicked);
 		SelectButton->OnHovered.AddUniqueDynamic(this, &ThisClass::HandleHovered);
 	}
+	ApplyCardVisuals();
 }
 
 void UNGBuildBlockCardWidget::SetupCard(const UNGBuildDefinition* InDefinition, bool bInSelected)
 {
 	Definition = InDefinition;
+	bSelected = bInSelected;
+	ApplyCardVisuals();
+	OnCardSetup(InDefinition, bInSelected);
+}
+
+void UNGBuildBlockCardWidget::ApplyCardVisuals()
+{
+	const UNGBuildDefinition* Def = Definition.Get();
 	if (CardBorder)
 	{
-		CardBorder->SetBrushColor(bInSelected ? SelectedColor : NormalColor);
+		CardBorder->SetBrushColor(bSelected ? SelectedColor : NormalColor);
 	}
 	if (BlockNameText)
 	{
-		BlockNameText->SetText(InDefinition ? InDefinition->DisplayName : FText::GetEmpty());
+		BlockNameText->SetText(Def ? Def->DisplayName : FText::GetEmpty());
 	}
 	if (CategoryText)
 	{
-		CategoryText->SetText(InDefinition ? InDefinition->Category : FText::GetEmpty());
+		CategoryText->SetText(Def ? Def->Category : FText::GetEmpty());
 	}
-	if (BlockIcon && InDefinition)
+	if (BlockIcon && Def)
 	{
 		if (UNGBuildIconRenderer* Renderer = UNGBuildIconRenderer::Get(this))
 		{
-			Renderer->ApplyIconToImage(InDefinition, BlockIcon);
+			Renderer->ApplyIconToImage(Def, BlockIcon);
 		}
 	}
-	OnCardSetup(InDefinition, bInSelected);
 }
 
 void UNGBuildBlockCardWidget::HandleClicked()
@@ -275,6 +283,10 @@ void UNGBuildBlockPickerWidget::NativeConstruct()
 	if (SearchBox) SearchBox->OnTextChanged.AddUniqueDynamic(this, &ThisClass::HandleSearchChanged);
 	if (CloseButton) CloseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleCloseClicked);
 	SetupDefaultHints();
+	if (PendingPreview.IsValid())
+	{
+		UpdatePreview(PendingPreview.Get());
+	}
 }
 
 void UNGBuildBlockPickerWidget::NativeDestruct()
@@ -447,7 +459,13 @@ void UNGBuildBlockPickerWidget::RebuildCards()
 		Card->SetupCard(Def, Def == Selected);
 		Card->OnSelected.BindUObject(this, &ThisClass::SelectBlock);
 		Card->OnHovered.BindUObject(this, &ThisClass::UpdatePreview);
-		BlocksGrid->AddChild(Card);
+		if (UPanelSlot* PanelSlot = BlocksGrid->AddChild(Card))
+		{
+			if (auto* WrapSlot = Cast<UWrapBoxSlot>(PanelSlot))
+			{
+				WrapSlot->SetVerticalAlignment(VAlign_Top);
+			}
+		}
 		++Shown;
 	}
 
@@ -516,6 +534,7 @@ void UNGBuildBlockPickerWidget::RebuildQuickActions()
 
 void UNGBuildBlockPickerWidget::UpdatePreview(const UNGBuildDefinition* Definition)
 {
+	PendingPreview = Definition;
 	if (PreviewNameText)
 	{
 		PreviewNameText->SetText(Definition ? Definition->DisplayName : LOCTEXT("NoSelection", "Select a block"));
