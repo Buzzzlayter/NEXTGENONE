@@ -139,6 +139,7 @@ void UNGPlayCinematicState::HandleFinished()
 
 void UNGPlayCinematicState::HandleStopped()
 {
+	if (bRunning && PendingResult.IsNone()) bStoppedPending = true;
 	RequestResult(FailedEvent);
 }
 
@@ -160,7 +161,7 @@ void UNGPlayCinematicState::RequestResult(FName Event)
 	if (!PendingResult.IsNone())
 	{
 		if (bAvatarInvalidated) PendingResult = FailedEvent;
-		else if (Event == FinishedEvent && PendingResult == FailedEvent) PendingResult = FinishedEvent;
+		else if (Event == FinishedEvent && PendingResult == FailedEvent && bStoppedPending) PendingResult = FinishedEvent;
 		return;
 	}
 	PendingResult = Event;
@@ -210,7 +211,7 @@ void UNGPlayCinematicState::ReleasePlayback()
 				Restore = PreviousViewTarget.Get();
 				if (!IsValid(Restore)) Restore = CurrentPawn;
 			}
-			else if (IsValid(CurrentPawn) && CurrentPawn != PlaybackPawn.Get())
+			else if (IsValid(CurrentPawn))
 				Restore = CurrentPawn;
 			if (!IsValid(Restore) || Restore->GetWorld() != World) Restore = PC;
 			PC->SetViewTarget(Restore);
@@ -238,6 +239,7 @@ void UNGPlayCinematicState::ResetRun()
 	CompletionTimer.Invalidate();
 	ReleasePlayback();
 	bAvatarInvalidated = false;
+	bStoppedPending = false;
 	PendingResult = NAME_None;
 }
 
