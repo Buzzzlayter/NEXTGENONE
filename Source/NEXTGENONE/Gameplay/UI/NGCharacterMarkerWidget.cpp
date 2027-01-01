@@ -31,7 +31,7 @@ void UNGCharacterMarkerWidget::RefreshCharacter()
 	const auto* PlayerState = Pawn ? Pawn->GetPlayerState() : nullptr;
 	FString PlayerName = PlayerState ? PlayerState->GetPlayerName() : FString();
 	if (PlayerName.IsEmpty() && Pawn)
-		PlayerName = Pawn->GetClass()->GetDisplayNameText().ToString();
+		PlayerName = Pawn->GetClass()->GetName();
 	if (!CachedPlayerName.IsSet() || CachedPlayerName.GetValue() != PlayerName)
 	{
 		CachedPlayerName = MoveTemp(PlayerName);
