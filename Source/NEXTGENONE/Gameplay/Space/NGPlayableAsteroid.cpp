@@ -2,6 +2,7 @@
 
 #include "Engine/CollisionProfile.h"
 #include "Gameplay/Gravity/NGGravitySourceComponent.h"
+#include "Gameplay/Space/NGPlanetNavComponent.h"
 #include "Gameplay/Space/NGPlayableAsteroidGeology.h"
 #include "Gameplay/Space/NGPlayableAsteroidMesh.h"
 #include "Gameplay/Space/NGPlayableAsteroidScatter.h"
@@ -27,6 +28,8 @@ ANGPlayableAsteroid::ANGPlayableAsteroid()
 	GravitySource->SetupAttachment(Mesh);
 	GravitySource->SetMobility(EComponentMobility::Static);
 	GravitySource->bZeroGravityOutside = true;
+
+	PlanetNav = CreateDefaultSubobject<UNGPlanetNavComponent>(TEXT("PlanetNav"));
 }
 
 void ANGPlayableAsteroid::PreRegisterAllComponents()
@@ -45,6 +48,10 @@ void ANGPlayableAsteroid::BeginPlay()
 {
 	Super::BeginPlay();
 	BuildMesh();
+	if (PlanetNav && !PlanetNav->IsBuilt())
+	{
+		RebuildPlanetNav();
+	}
 }
 
 #if WITH_EDITOR
@@ -90,10 +97,25 @@ void ANGPlayableAsteroid::GenerateSurface(FNGPlayableAsteroidMesh& Surface, int3
 	Surface.Generate(Radii, SurfaceResolution, Seed, Relief, CraterCount, TerrainBlend, GetActorScale3D(), RoadWidth, BuildingPadRadius);
 }
 
+void ANGPlayableAsteroid::RebuildPlanetNav()
+{
+	if (!PlanetNav) return;
+	FNGPlayableAsteroidMesh NavSurface;
+	GenerateSurface(NavSurface, FMath::Clamp(PlanetNav->GridResolution, 16, 128));
+	PlanetNav->BuildFromSurface(NavSurface, Radii, Relief, GravityFalloffDistance, BakedSurface ? BakedOutcrops : Outcrops);
+}
+
 void ANGPlayableAsteroid::BuildMesh(bool bForce)
 {
 	ConfigureGravity();
-	if (BakedSurface) return;
+	if (BakedSurface)
+	{
+		if (PlanetNav && !PlanetNav->IsBuilt())
+		{
+			RebuildPlanetNav();
+		}
+		return;
+	}
 	Mesh->SetMaterial(0, Material);
 	if (!bForce && Mesh->GetNumSections() > 0 && LastSeed == Seed && LastRadii == Radii && LastResolution == Resolution
 		&& LastRelief == Relief && LastCraterCount == CraterCount && LastTerrainBlend == TerrainBlend
@@ -119,6 +141,7 @@ void ANGPlayableAsteroid::BuildMesh(bool bForce)
 	LastGeology = Geology;
 	LastScale = GetActorScale3D();
 	BuildOutcrops(GeneratedMesh, false);
+	RebuildPlanetNav();
 }
 
 void ANGPlayableAsteroid::BuildOutcrops(const FNGPlayableAsteroidMesh& Surface, bool bBake)

@@ -12,6 +12,9 @@ namespace
 		FVector Direction;
 		double RadiusSquared;
 		double Depth;
+		double FlatFloor;
+		double CentralPeak;
+		double Erosion;
 	};
 
 	struct FCubeFace
@@ -30,59 +33,179 @@ namespace
 		{FVector(0, 0, -1), FVector(0, 1, 0), FVector(1, 0, 0)}
 	};
 
-	double GetDisplacement(const FVector& Direction, const FVector& Offset, const TArray<FAsteroidCrater>& Craters)
+	double Hash13(const FVector& P)
 	{
-		const double Broad = FMath::PerlinNoise3D(Direction * 3.1 + Offset);
-		const double Mid = FMath::PerlinNoise3D(Direction * 8.7 - Offset * 0.63);
-		const double Fine = FMath::PerlinNoise3D(Direction * 22.0 + Offset * 0.37);
-		double Height = Broad * 0.45 + Mid * 0.23 + Fine * 0.10;
+		FVector Q(FMath::Frac(P.X * 0.1031), FMath::Frac(P.Y * 0.1031), FMath::Frac(P.Z * 0.1031));
+		const double DotVal = Q.X * (Q.Z + 31.32) + Q.Y * (Q.Y + 31.32) + Q.Z * (Q.X + 31.32);
+		Q += FVector(DotVal);
+		return FMath::Frac((Q.X + Q.Y) * Q.Z);
+	}
+
+	FVector Hash33(const FVector& P)
+	{
+		FVector Q(FMath::Frac(P.X * 0.1031), FMath::Frac(P.Y * 0.1030), FMath::Frac(P.Z * 0.0973));
+		const double DotVal = Q.X * (Q.Y + 33.33) + Q.Y * (Q.X + 33.33) + Q.Z * (Q.Z + 33.33);
+		Q += FVector(DotVal);
+		return FVector(
+			FMath::Frac((Q.X + Q.Y) * Q.Z),
+			FMath::Frac((Q.X + Q.Z) * Q.Y),
+			FMath::Frac((Q.Y + Q.Z) * Q.X));
+	}
+
+	// Fast O(1) 8-tap cellular lunar crater field for overlapping mid/small craters
+	double EvaluateCellularCraters(const FVector& Direction, const FVector& Offset, double Scale, double SpawnThreshold,
+		double RimWarp, double& OutDust, double& OutRimRock)
+	{
+		const FVector SP = Direction * Scale + Offset * 0.13;
+		const FVector BaseCell(FMath::FloorToDouble(SP.X), FMath::FloorToDouble(SP.Y), FMath::FloorToDouble(SP.Z));
+		const FVector FracPos = SP - BaseCell;
+		const FVector Shift(
+			FMath::FloorToDouble(FracPos.X + 0.5),
+			FMath::FloorToDouble(FracPos.Y + 0.5),
+			FMath::FloorToDouble(FracPos.Z + 0.5));
+
+		double HeightSum = 0.0;
+		for (int32 Z = 0; Z <= 1; ++Z)
+		{
+			for (int32 Y = 0; Y <= 1; ++Y)
+			{
+				for (int32 X = 0; X <= 1; ++X)
+				{
+					const FVector Cell = BaseCell + Shift + FVector(X - 1.0, Y - 1.0, Z - 1.0);
+					const double Spawn = Hash13(Cell + FVector(17.3, 9.1, 23.7));
+					if (Spawn < SpawnThreshold)
+					{
+						continue;
+					}
+					const FVector Rnd = Hash33(Cell);
+					const FVector Feature = Cell + FVector(0.18) + Rnd * 0.64;
+					const double Dist = (SP - Feature).Size();
+					const double NormT = (Spawn - SpawnThreshold) / FMath::Max(0.01, 1.0 - SpawnThreshold);
+					const double Radius = FMath::Lerp(0.16, 0.44, FMath::Pow(NormT, 1.4)) * RimWarp;
+					const double Q = Dist / FMath::Max(0.05, Radius);
+					if (Q >= 1.48)
+					{
+						continue;
+					}
+
+					const double Age = FMath::Frac(Spawn * 19.37); // 0 = fresh sharp crater, 1 = old eroded depression
+					const double Depth = FMath::Lerp(0.35, 1.0, FMath::Frac(Spawn * 31.7)) * FMath::Lerp(1.0, 0.48, Age);
+					const double Bowl = FMath::Square(FMath::Clamp(1.0 - Q * Q, 0.0, 1.0));
+					const double Flat = FMath::Min(Bowl, FMath::Lerp(0.62, 0.92, Age));
+					const double RimSharpness = FMath::Lerp(4.2, 2.4, Age);
+					const double RimArg = (Q - 1.02) * RimSharpness;
+					const double Rim = FMath::Exp(-RimArg * RimArg) * FMath::Lerp(0.34, 0.14, Age);
+
+					HeightSum += (Rim - Flat * 0.82) * Depth;
+					OutDust = FMath::Max(OutDust, Flat * (0.45 + 0.45 * Age));
+					OutRimRock = FMath::Max(OutRimRock, Rim * (1.25 - 0.6 * Age));
+				}
+			}
+		}
+		return FMath::Clamp(HeightSum, -1.0, 0.55);
+	}
+
+	double GetDisplacement(const FVector& Direction, const FVector& Offset, const TArray<FAsteroidCrater>& Craters,
+		double& OutCraterDust, double& OutCraterRim)
+	{
+		// Domain warp breaks regular Perlin periodicity
+		const FVector Warp(
+			FMath::PerlinNoise3D(Direction * 2.4 + Offset * 0.51),
+			FMath::PerlinNoise3D(Direction * 2.6 - Offset * 0.37 + FVector(13.7, 5.2, 9.4)),
+			FMath::PerlinNoise3D(Direction * 2.3 + Offset * 0.63 + FVector(4.1, 19.8, 2.7)));
+		const FVector WarpedDir = (Direction + Warp * 0.16).GetSafeNormal();
+
+		const double Broad = FMath::PerlinNoise3D(WarpedDir * 2.8 + Offset);
+		const double Mid = FMath::PerlinNoise3D(WarpedDir * 7.9 - Offset * 0.63);
+		const double Fine = FMath::PerlinNoise3D(WarpedDir * 21.0 + Offset * 0.37);
+		const double RimWarp = 1.0 + 0.13 * FMath::PerlinNoise3D(Direction * 13.5 + Offset * 0.29);
+
+		double Height = Broad * 0.34 + Mid * 0.18 + Fine * 0.08;
+
+		// Multi-scale overlapping cellular lunar craters
+		Height += EvaluateCellularCraters(WarpedDir, Offset, 10.5, 0.44, RimWarp, OutCraterDust, OutCraterRim) * 0.36;
+		Height += EvaluateCellularCraters(Direction, Offset * 1.37 + FVector(41.2, 17.8, 63.5), 24.0, 0.52, RimWarp, OutCraterDust, OutCraterRim) * 0.18;
+
+		// Hero impact craters with varied lunar morphologies (bowl, flat-floored mare, central peak)
 		for (const FAsteroidCrater& Crater : Craters)
 		{
 			const double DistanceSquared = 2.0 * (1.0 - FVector::DotProduct(Direction, Crater.Direction));
-			if (DistanceSquared >= Crater.RadiusSquared * 1.32 * 1.32)
+			if (DistanceSquared >= Crater.RadiusSquared * 1.55 * 1.55)
 			{
 				continue;
 			}
-			const double Distance = FMath::Sqrt(FMath::Max(0.0, DistanceSquared / Crater.RadiusSquared));
-			const double Bowl = 1.0 - FMath::SmoothStep(0.32, 0.94, Distance);
-			const double Rim = FMath::SmoothStep(0.68, 0.98, Distance) * (1.0 - FMath::SmoothStep(0.98, 1.32, Distance));
-			Height += Crater.Depth * (Rim * 0.34 - Bowl * 0.72);
+			const double RawDist = FMath::Sqrt(FMath::Max(0.0, DistanceSquared / Crater.RadiusSquared));
+			const double Distance = RawDist / RimWarp;
+			if (Distance >= 1.48)
+			{
+				continue;
+			}
+
+			const double Bowl = 1.0 - FMath::SmoothStep(0.22, 0.96, Distance);
+			const double ShapedBowl = FMath::Min(Bowl, Crater.FlatFloor);
+			const double Peak = Crater.CentralPeak * FMath::Exp(-FMath::Square(Distance * 4.2));
+			const double RimWidth = FMath::Lerp(0.28, 0.42, Crater.Erosion);
+			const double Rim = FMath::SmoothStep(0.66, 0.98, Distance) * (1.0 - FMath::SmoothStep(0.98, 0.98 + RimWidth, Distance));
+			const double RimAmp = FMath::Lerp(0.38, 0.18, Crater.Erosion);
+
+			Height += Crater.Depth * (Rim * RimAmp + Peak * 0.32 - ShapedBowl * 0.78);
+			OutCraterDust = FMath::Max(OutCraterDust, ShapedBowl * 0.85);
+			OutCraterRim = FMath::Max(OutCraterRim, Rim * (1.1 - 0.5 * Crater.Erosion));
 		}
 		return FMath::Clamp(Height, -1.0, 1.0);
 	}
 
-	double GetLandscapeDisplacement(const FVector& Direction, const FVector& Offset, double& OutLowland)
+	double GetLandscapeDisplacement(const FVector& Direction, const FVector& Offset, double& OutLowland, double& OutRidgeRock)
 	{
-		const double Continental = FMath::PerlinNoise3D(Direction * 2.0 + Offset * 0.41);
-		const double BasinNoise = FMath::PerlinNoise3D(Direction * 4.8 - Offset * 0.57);
-		const double RidgeNoise = FMath::PerlinNoise3D(Direction * 7.5 + Offset * 0.83);
-		const double Fine = FMath::PerlinNoise3D(Direction * 16.0 - Offset * 0.29);
-		const double Ridge = 1.0 - FMath::Abs(RidgeNoise);
-		const double FoldedRidge = FMath::Pow(FMath::Max(0.0, Ridge), 1.55);
-		const double Level = (Continental * 0.65 + BasinNoise * 0.26) * 6.0;
-		const double Step = FMath::FloorToDouble(Level);
-		const double Terraced = (Step + FMath::SmoothStep(0.35, 0.65, Level - Step)) / 6.0;
-		const double Basin = FMath::SmoothStep(0.18, 0.76, -(Continental * 0.68 + BasinNoise * 0.32));
-		const double Plateau = FMath::SmoothStep(-0.15, 0.36, Continental) * (1.0 - FMath::SmoothStep(0.52, 0.92, Continental));
-		OutLowland = FMath::Clamp(Basin * (1.0 - FMath::SmoothStep(-0.15, 0.45, RidgeNoise)), 0.0, 1.0);
-		const double Height = Terraced * 0.94 + (FoldedRidge - 0.65) * 0.68 + Plateau * 0.12 - Basin * 0.36 + Fine * 0.07;
+		// Domain-warped lunar mare basins & hummocky highlands (replaces uniform 6-step terracing)
+		const FVector Warp(
+			FMath::PerlinNoise3D(Direction * 1.9 + Offset * 0.33),
+			FMath::PerlinNoise3D(Direction * 2.1 - Offset * 0.47 + FVector(7.3, 19.1, 11.4)),
+			FMath::PerlinNoise3D(Direction * 1.8 + Offset * 0.29 + FVector(23.5, 3.8, 15.2)));
+		const FVector WarpedDir = (Direction + Warp * 0.22).GetSafeNormal();
+
+		const double Continental = FMath::PerlinNoise3D(WarpedDir * 2.1 + Offset * 0.41);
+		const double BasinNoise = FMath::PerlinNoise3D(WarpedDir * 5.2 - Offset * 0.57);
+		const double RidgeNoise = FMath::PerlinNoise3D(WarpedDir * 8.4 + Offset * 0.83);
+		const double WrinkleNoise = FMath::PerlinNoise3D(WarpedDir * 14.5 - Offset * 0.44);
+		const double Fine = FMath::PerlinNoise3D(Direction * 26.0 - Offset * 0.29);
+
+		// Smooth flat-bottomed lunar maria vs rugged highlands
+		const double MareMask = FMath::SmoothStep(0.05, 0.62, -(Continental * 0.72 + BasinNoise * 0.28));
+		const double Ridge = FMath::Pow(FMath::Max(0.0, 1.0 - FMath::Abs(RidgeNoise)), 1.8);
+		const double Wrinkle = FMath::Pow(FMath::Max(0.0, 1.0 - FMath::Abs(WrinkleNoise)), 2.4) * (0.35 + 0.65 * MareMask);
+
+		// Irregular highland hummocks (suppressed inside mare basins)
+		const double HighlandHeight = (Continental * 0.55 + BasinNoise * 0.25 + (Ridge - 0.42) * 0.62) * (1.0 - MareMask * 0.78);
+		const double MareFloor = -0.34 + BasinNoise * 0.08 + Wrinkle * 0.22;
+
+		OutLowland = FMath::Clamp(MareMask * (1.0 - Wrinkle * 0.7), 0.0, 1.0);
+		OutRidgeRock = FMath::Clamp((Ridge * (1.0 - MareMask * 0.6) + Wrinkle * 0.65) * 0.85, 0.0, 1.0);
+
+		const double Height = FMath::Lerp(HighlandHeight, MareFloor, MareMask) + Fine * 0.07;
 		return FMath::Clamp(Height, -1.0, 1.0);
 	}
 
 	FVector GetPosition(const FVector& Direction, const FVector& Radii, double ReliefScale, double TerrainBlend,
 		double MeanRadius, const FVector& Offset, const TArray<FAsteroidCrater>& Craters,
-		const TArray<FPlane>& Fractures, double& OutLowland)
+		const TArray<FPlane>& Fractures, double& OutLowland, double& OutRockBoost)
 	{
-		const double Legacy = GetDisplacement(Direction, Offset, Craters);
-		const double Landscape = GetLandscapeDisplacement(Direction, Offset, OutLowland);
+		double CraterDust = 0.0;
+		double CraterRim = 0.0;
+		double RidgeRock = 0.0;
+		const double Legacy = GetDisplacement(Direction, Offset, Craters, CraterDust, CraterRim);
+		const double Landscape = GetLandscapeDisplacement(Direction, Offset, OutLowland, RidgeRock);
+		OutLowland = FMath::Clamp(FMath::Max(OutLowland, CraterDust * 0.85), 0.0, 1.0);
+		OutRockBoost = FMath::Clamp(FMath::Max(CraterRim, RidgeRock * 0.75), 0.0, 1.0);
+
 		const double SurfaceDistance = FMath::Acos(FMath::Clamp(Direction.Z, -1.0, 1.0)) * MeanRadius;
 		const double NorthBlend = FMath::SmoothStep(8500.0, 12000.0, SurfaceDistance);
-		const double Height = FMath::Lerp(Legacy, Landscape + Legacy * 0.35, TerrainBlend * NorthBlend);
+		const double Height = FMath::Lerp(Legacy, Landscape + Legacy * 0.45, TerrainBlend * NorthBlend);
 		double RadiusFactor = 1.0 + FMath::Clamp(Height, -1.0, 1.0) * ReliefScale;
 		if (NorthBlend > 0.0 && ReliefScale > 0.0)
 		{
 			const double Mass = FMath::PerlinNoise3D(Direction * 1.65 + Offset * 0.71);
-			double BrokenRadius = 1.0 + ReliefScale * (Mass * 0.95 + Height * 0.82);
+			double BrokenRadius = 1.0 + ReliefScale * (Mass * 0.85 + Height * 0.85);
 			for (const FPlane& Cut : Fractures)
 			{
 				const double Facing = FVector::DotProduct(Direction, Cut);
@@ -91,7 +214,7 @@ namespace
 					BrokenRadius = Cut.W / Facing;
 				}
 			}
-			BrokenRadius += ReliefScale * Legacy * 0.16;
+			BrokenRadius += ReliefScale * Legacy * 0.22;
 			RadiusFactor = FMath::Lerp(RadiusFactor, FMath::Clamp(BrokenRadius, 1.0 - ReliefScale, 1.0 + ReliefScale), NorthBlend);
 		}
 		return (Direction * Radii) * RadiusFactor;
@@ -147,7 +270,12 @@ void FNGPlayableAsteroidMesh::Generate(const FVector& Radii, int32 Resolution, i
 	Craters.Reserve(SafeCraterCount);
 	for (int32 Index = 0; Index < SafeCraterCount; ++Index)
 	{
-		Craters.Add({Random.VRand(), FMath::Square(static_cast<double>(Random.FRandRange(0.035f, 0.15f))), Random.FRandRange(0.20f, 0.75f)});
+		const double SizeT = FMath::Pow(static_cast<double>(Random.FRand()), 1.7);
+		const double CraterRadius = FMath::Lerp(0.032, 0.17, SizeT);
+		const double FlatFloor = SizeT > 0.55 ? Random.FRandRange(0.55, 0.78) : Random.FRandRange(0.85, 1.0);
+		const double CentralPeak = SizeT > 0.65 ? Random.FRandRange(0.35, 0.85) : 0.0;
+		const double Erosion = Random.FRandRange(0.0, 0.85);
+		Craters.Add({Random.VRand(), FMath::Square(CraterRadius), Random.FRandRange(0.24f, 0.82f), FlatFloor, CentralPeak, Erosion});
 	}
 
 	for (int32 Index = 1; Index < SafeCraterCount; Index += 3)
@@ -160,6 +288,8 @@ void FNGPlayableAsteroidMesh::Generate(const FVector& Radii, int32 Resolution, i
 		Satellite.Direction = (Primary.Direction + Tangent * OffsetAngle).GetSafeNormal();
 		Satellite.RadiusSquared = Primary.RadiusSquared * 0.22;
 		Satellite.Depth = Primary.Depth * 0.55;
+		Satellite.FlatFloor = 0.92;
+		Satellite.CentralPeak = 0.0;
 	}
 
 	TArray<FPlane> Fractures;
@@ -197,6 +327,8 @@ void FNGPlayableAsteroidMesh::Generate(const FVector& Radii, int32 Resolution, i
 	Colors.Reserve(6 * VerticesPerFace);
 	TArray<float> LowlandFactors;
 	LowlandFactors.Reserve(6 * VerticesPerFace);
+	TArray<float> RockBoosts;
+	RockBoosts.Reserve(6 * VerticesPerFace);
 	TArray<float> DustMasks;
 	DustMasks.Reserve(6 * VerticesPerFace);
 	Triangles.Reserve(6 * FaceResolution * FaceResolution * 6);
@@ -222,14 +354,16 @@ void FNGPlayableAsteroidMesh::Generate(const FVector& Radii, int32 Resolution, i
 						Vertices.Add(FVector(Vertices[*Shared]));
 						UVs.Emplace(U, V);
 						LowlandFactors.Add(float(LowlandFactors[*Shared]));
+						RockBoosts.Add(float(RockBoosts[*Shared]));
 						DustMasks.Add(float(DustMasks[*Shared]));
 						continue;
 					}
 					BorderVertices.Add(Key, Index);
 				}
 				double Lowland = 0.0;
+				double RockBoost = 0.0;
 				const FVector Direction = CubePoint.GetSafeNormal();
-				FVector Position = GetPosition(Direction, SafeRadii, ReliefScale, SafeTerrainBlend, MeanRadius, NoiseOffset, Craters, Fractures, Lowland);
+				FVector Position = GetPosition(Direction, SafeRadii, ReliefScale, SafeTerrainBlend, MeanRadius, NoiseOffset, Craters, Fractures, Lowland, RockBoost);
 				double Dust = 0.0;
 				if (HalfWidth > 0.0)
 				{
@@ -259,6 +393,7 @@ void FNGPlayableAsteroidMesh::Generate(const FVector& Radii, int32 Resolution, i
 				DustMasks.Add(static_cast<float>(Dust));
 				UVs.Emplace(U, V);
 				LowlandFactors.Add(static_cast<float>(Lowland));
+				RockBoosts.Add(static_cast<float>(RockBoost));
 			}
 		}
 
@@ -303,7 +438,8 @@ void FNGPlayableAsteroidMesh::Generate(const FVector& Radii, int32 Resolution, i
 		Tangents.Emplace(FVector::VectorPlaneProject(AlongU, Normals[Index]).GetSafeNormal(), false);
 		const FVector PositionNormal = (Vertices[Index] / (SafeRadii * SafeRadii)).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER * UE_DOUBLE_SMALL_NUMBER);
 		const double Slope = 1.0 - FMath::Clamp(FVector::DotProduct(Normals[Index], PositionNormal), 0.0, 1.0);
-		const float RockWeight = static_cast<float>(FMath::Clamp(FMath::SmoothStep(0.025, 0.24, Slope), 0.0, 1.0));
+		const float SlopeRock = static_cast<float>(FMath::Clamp(FMath::SmoothStep(0.025, 0.24, Slope), 0.0, 1.0));
+		const float RockWeight = FMath::Clamp(FMath::Max(SlopeRock, RockBoosts[Index] * 0.72f), 0.0f, 1.0f);
 		const float SandWeight = static_cast<float>(FMath::Clamp(LowlandFactors[Index] * (1.0 - RockWeight) * SafeTerrainBlend, 0.0, 1.0 - RockWeight));
 		const FLinearColor Ground(RockWeight, SandWeight, 1.0f - RockWeight - SandWeight, 1.0f);
 		Colors.Add(FMath::Lerp(Ground, FLinearColor::Green, DustMasks[Index]));

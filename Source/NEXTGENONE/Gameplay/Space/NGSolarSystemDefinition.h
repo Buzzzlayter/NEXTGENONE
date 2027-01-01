@@ -150,6 +150,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Sun") FLinearColor SunLightColor = FLinearColor(1.f, 0.83f, 0.65f);
 	UPROPERTY(EditAnywhere, Category="Sun", meta=(ClampMin="0")) float SunLightIntensity = 12.f;
 	UPROPERTY(EditAnywhere, Category="Sun", meta=(ClampMin="0")) float SunLightSourceAngle = 1.5f;
+	UPROPERTY(EditAnywhere, Category="Sun", meta=(ClampMin="0", ClampMax="0.1", ToolTip="Screen-space contact shadow length of the sun, as a fraction of the screen. Grounds rocks, buildings and characters on the asteroid surface where shadow maps lose detail. 0 disables.")) float SunContactShadowLength = 0.02f;
 	UPROPERTY(EditAnywhere, Category="Sun") bool bAutoAimSunLight = true;
 	UPROPERTY(EditAnywhere, Category="Sun", meta=(EditCondition="bAutoAimSunLight")) bool bUseOrbitalLighting = true;
 	UPROPERTY(EditAnywhere, Category="Sun", meta=(EditCondition="bAutoAimSunLight && bUseOrbitalLighting", ClampMin="1", Units="cm")) float OrbitalLightRadius = 4500000.f;
