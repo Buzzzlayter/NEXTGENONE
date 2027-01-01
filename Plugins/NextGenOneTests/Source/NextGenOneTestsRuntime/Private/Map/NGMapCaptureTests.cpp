@@ -15,20 +15,40 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGMapZoomTest, "NextGenOne.Map.Zoom.PlayerAnch
 
 bool FNGMapZoomTest::RunTest(const FString& Parameters)
 {
-	const FVector Right = FVector::RightVector;
-	const FVector North = FVector::ForwardVector;
-	const FVector Player(35000000., -29000000., 300.);
-	const FVector2D Anchor(.41, -.23);
-	double Width = 70000000.;
-	FVector Focus = Player - FVector(-Anchor.Y, Anchor.X, 0.) * Width;
-	for (const double Next : {60000000., 48000000., 63000000., 2600000., 22000., 2500., 70000000.})
+	for (const FVector2D Size : {FVector2D(1920, 1080), FVector2D(900, 1200)})
 	{
-		Focus += UIMapZoom::PanStep(Anchor, Right, North, Width, Next);
-		const FVector Offset = Player - Focus;
-		const FVector2D Projected(Offset.Y / Next, -Offset.X / Next);
-		TestTrue(TEXT("Player under cursor remains anchored during zoom and reversal"), Projected.Equals(Anchor, 1.e-8));
-		TestTrue(TEXT("Center zoom preserves focus"), UIMapZoom::PanStep(FVector2D::ZeroVector, Right, North, Width, Next).IsZero());
-		Width = Next;
+		const double Pixels = Size.GetMax();
+		const FVector2D Player(35000000., -29000000.);
+		const FVector2D Asteroid = Player + FVector2D(500., -300.);
+		FVector2D Focus = Player;
+		FVector2D CaptureCenter = Focus;
+		double Width = 70000000.;
+		double CaptureWidth = Width * 1.25;
+		int32 Captures = 0;
+		for (int32 Frame = 0; Frame < 300; ++Frame)
+		{
+			if (Frame >= 120 && Frame < 150) Focus += FVector2D(4., 2.) * Width / Pixels;
+			const double Target = Frame < 180 ? 2500. : 70000000.;
+			const double Previous = Width;
+			Width = UIMapZoom::AdvanceWidth(Width, Target, 16., 1. / 60.);
+			TestTrue(TEXT("Wheel burst has bounded speed"), FMath::Abs(FMath::Loge(Width / Previous)) <= .1001);
+			const auto UV = [&](FVector2D Point) { return FVector2D(.5) + (Point - CaptureCenter) / CaptureWidth; };
+			if (!UIMapZoom::CanReuse(UV(Focus), Width, CaptureWidth))
+			{
+				CaptureCenter = Focus;
+				CaptureWidth = Width * 1.25;
+				++Captures;
+			}
+			const FBox2d Region = UIMapZoom::VisibleRegion(UV(Focus), Width, CaptureWidth, Size);
+			TestTrue(TEXT("Crop stays inside capture"), Region.Min.GetMin() >= 0. && Region.Max.GetMax() <= 1.);
+			for (FVector2D Point : {Player, Asteroid, Focus})
+			{
+				const FVector2D Actual = (UV(Point) - Region.Min) / Region.GetSize() * Size;
+				const FVector2D Expected = Size * .5 + (Point - Focus) * Pixels / Width;
+				TestTrue(TEXT("Pan and zoom preserve center and body locations across captures"), Actual.Equals(Expected, .001));
+			}
+		}
+		TestTrue(TEXT("Reuse snapshots while scrolling"), Captures > 0 && Captures < 120);
 	}
 	return true;
 }
@@ -51,7 +71,29 @@ bool FNGMapCaptureLifetimeTest::RunTest(const FString& Parameters)
 		Capture->bFollowLocalPlayer = true;
 		Capture->UpdateForPawn(Pawn, FVector::ZeroVector, true);
 		TestNotNull(TEXT("Displayed frame exists"), Capture->GetOrCaptureMap());
-		Capture->UpdateForPawn(Pawn, FVector(1000, 0, 0), true);
+		const FVector North = Capture->GetCameraUpVector();
+		const FVector Player = Pawn->GetActorLocation();
+		const FVector Asteroid = Player + North * 1200.;
+		const float Width = Capture->MapBoundsWidth;
+		const FVector2D Size(1920., 1080.);
+		const auto CheckView = [&](double Pan)
+		{
+			const FVector2D Center = Capture->WorldToMapUV(Player + North * Pan);
+			const FBox2d Region = UIMapZoom::VisibleRegion(Center, Width, Capture->GetCaptureWidth(), Size);
+			const auto Pixel = [&](const FVector& Point)
+			{
+				return (Capture->WorldToMapUV(Point) - Region.Min) / Region.GetSize() * Size;
+			};
+			TestTrue(TEXT("Displayed camera keeps player aligned"), Pixel(Player).Equals(
+				Size * .5 + FVector2D(0., Pan * Size.X / Width), .001));
+			TestTrue(TEXT("Asteroid stays aligned with player"), (Pixel(Asteroid) - Pixel(Player)).Equals(
+				FVector2D(0., -1200. * Size.X / Width), .001));
+		};
+		CheckView(0.);
+		TestFalse(TEXT("Small drag reuses texture"), Capture->UpdateForPawn(Pawn, North * (Width * .04)));
+		CheckView(Width * .04);
+		TestTrue(TEXT("Long drag refreshes texture"), Capture->UpdateForPawn(Pawn, North * (Width * .2)));
+		CheckView(Width * .2);
 
 		TArray<UObject*> Objects;
 		GetObjectsWithOuter(Capture, Objects);
@@ -59,7 +101,7 @@ bool FNGMapCaptureLifetimeTest::RunTest(const FString& Parameters)
 		{
 			if (auto* Target = Cast<UTextureRenderTarget2D>(Object)) Targets.Add(Target);
 		}
-		TestEqual(TEXT("Displayed and pending frames exist before teardown"), Targets.Num(), 2);
+		TestEqual(TEXT("Both map buffers exist before teardown"), Targets.Num(), 2);
 	}
 
 	World->DestroyWorld(false);
