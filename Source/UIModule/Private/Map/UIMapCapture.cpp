@@ -258,10 +258,7 @@ bool AUIMapCapture::UpdateForPawn(const APawn* Pawn, const FVector& WorldPanOffs
 		MapBoundsWidth);
 	const FVector Up = FMath::Lerp(SurfaceUp, FVector::UpVector, SolarBlend).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
 
-	const float RelativeScaleDelta = LastCapturedBoundsWidth > 1.f
-		? FMath::Abs(MapBoundsWidth - LastCapturedBoundsWidth) / LastCapturedBoundsWidth
-		: 1.f;
-	const bool bBoundsChanged = !bHasCapturedOnce || RelativeScaleDelta > 0.01f;
+	const bool bBoundsChanged = !bHasCapturedOnce || MapBoundsWidth != LastCapturedBoundsWidth;
 	const float MoveThreshold = FMath::Max(100.f, FMath::Min(RecaptureMoveThreshold, MapBoundsWidth * 0.04f));
 	const bool bMovedFar = !bHasCapturedOnce || FVector::DistSquared(Focus, LastCaptureFocus) >= FMath::Square(MoveThreshold);
 	const bool bTilted = !bHasCapturedOnce || (Up | LastCaptureUp) < RecaptureUpDotThreshold;

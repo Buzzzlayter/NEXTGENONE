@@ -12,6 +12,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Map/UIMapCapture.h"
+#include "Map/UIMapZoom.h"
 #include "Map/UIMarkerModel.h"
 #include "Map/UIMarkerObserver.h"
 #include "Map/UIMarkerSubsystem.h"
@@ -51,6 +52,7 @@ void UUILevelMapWidget::NativeConstruct()
 	if (!MapImage || !World) return;
 
 	WorldPanOffset = FVector::ZeroVector;
+	ZoomAnchorUV = FVector2D::ZeroVector;
 	CurrentBoundsWidth = FMath::Clamp(DefaultMapBoundsWidth, MinMapBoundsWidth, MaxMapBoundsWidth);
 	TargetBoundsWidth = CurrentBoundsWidth;
 
@@ -116,8 +118,9 @@ void UUILevelMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	if (AUIMapCapture* Source = MapSource.Get())
 	{
 		bool bShouldForceCapture = false;
-		if (!FMath::IsNearlyEqual(CurrentBoundsWidth, TargetBoundsWidth, 1.f))
+		if (CurrentBoundsWidth != TargetBoundsWidth)
 		{
+			const float OldWidth = CurrentBoundsWidth;
 			const double LogCurrent = FMath::Loge(FMath::Max(1.0, static_cast<double>(CurrentBoundsWidth)));
 			const double LogTarget = FMath::Loge(FMath::Max(1.0, static_cast<double>(TargetBoundsWidth)));
 			const double LogNext = FMath::FInterpTo(LogCurrent, LogTarget, InDeltaTime, ZoomInterpSpeed);
@@ -126,6 +129,8 @@ void UUILevelMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 			{
 				CurrentBoundsWidth = TargetBoundsWidth;
 			}
+			WorldPanOffset += UIMapZoom::PanStep(ZoomAnchorUV, Source->GetCameraRightVector(),
+				Source->GetCameraUpVector(), OldWidth, CurrentBoundsWidth);
 			Source->SetMapBounds(CurrentBoundsWidth);
 			bShouldForceCapture = true;
 		}
@@ -216,13 +221,14 @@ void UUILevelMapWidget::ZoomMapAt(double ZoomDelta, const FVector2D& ViewAnchor)
 	const float NewTarget = FMath::Clamp(OldTarget * ScaleFactor, MinMapBoundsWidth, MaxMapBoundsWidth);
 	if (FMath::IsNearlyEqual(OldTarget, NewTarget, 1.f)) return;
 
-	// Keep the world point under ViewAnchor anchored while zooming in/out.
-	const FVector2D UVAnchorOffset = (ViewAnchor - FVector2D(0.5, 0.5)) * MapUVRegion.GetSize();
-	const double DeltaWidth = static_cast<double>(OldTarget) - static_cast<double>(NewTarget);
-	WorldPanOffset += (Source->GetCameraRightVector() * UVAnchorOffset.X
-		- Source->GetCameraUpVector() * UVAnchorOffset.Y) * DeltaWidth;
-
+	ZoomAnchorUV = (ViewAnchor - FVector2D(0.5, 0.5)) * MapUVRegion.GetSize();
 	TargetBoundsWidth = NewTarget;
+}
+
+float UUILevelMapWidget::GetCurrentMapBounds() const
+{
+	const AUIMapCapture* Source = MapSource.Get();
+	return Source ? Source->GetMapBounds() : CurrentBoundsWidth;
 }
 
 void UUILevelMapWidget::SetMapBounds(float NewWidth)
@@ -249,6 +255,7 @@ void UUILevelMapWidget::ExpandMapBounds(float DeltaWidth)
 
 void UUILevelMapWidget::CenterOnPlayer()
 {
+	ZoomAnchorUV = FVector2D::ZeroVector;
 	WorldPanOffset = FVector::ZeroVector;
 	if (AUIMapCapture* Source = MapSource.Get())
 	{
