@@ -52,3 +52,8 @@ desktop.ini
 
 # Claude Code — keep shared config & skills, drop machine-local settings
 .claude/settings.local.json
+
+/Content/__ExternalActors__/FirstPerson/Maps/FirstPersonMap/
+/Content/__ExternalActors__/ThirdPerson/Maps/ThirdPersonMap/
+/Content/__ExternalObjects__/FirstPerson/Maps/FirstPersonMap/
+/Content/__ExternalObjects__/ThirdPerson/Maps/ThirdPersonMap/
