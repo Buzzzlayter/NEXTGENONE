@@ -29,3 +29,20 @@ FBox UNGBuildDefinition::GetBounds() const
 	}
 	return Bounds;
 }
+
+FText UNGBuildDefinition::FormatCostText() const
+{
+	if (BuildCost.IsEmpty()) return FText::GetEmpty();
+	TArray<FString> Items;
+	Items.Reserve(BuildCost.Num());
+	for (const FNGBuildCostEntry& Entry : BuildCost)
+	{
+		if (!Entry.ItemClass || Entry.Count <= 0) continue;
+		const UNGInventoryItemDefinition* DefaultItem = Entry.ItemClass->GetDefaultObject<UNGInventoryItemDefinition>();
+		const FString Name = DefaultItem && !DefaultItem->DisplayName.IsEmpty()
+			? DefaultItem->DisplayName.ToString()
+			: Entry.ItemClass->GetName();
+		Items.Add(FString::Printf(TEXT("%s x%d"), *Name, Entry.Count));
+	}
+	return FText::FromString(FString::Join(Items, TEXT(", ")));
+}

@@ -7,6 +7,27 @@
 class UStaticMesh;
 class UTexture2D;
 
+UENUM(BlueprintType)
+enum class ENGBuildCamera : uint8
+{
+	KeepCurrent,
+	RightShoulder,
+	LeftShoulder,
+	FirstPerson
+};
+
+USTRUCT(BlueprintType)
+struct FNGBuildCostEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Building")
+	TSubclassOf<UNGInventoryItemDefinition> ItemClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Building", meta=(ClampMin="1"))
+	int32 Count = 1;
+};
+
 USTRUCT(BlueprintType)
 struct FNGBuildPart
 {
@@ -40,10 +61,32 @@ public:
 	TSoftObjectPtr<UTexture2D> Icon;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building")
+	ENGBuildCamera CameraPreset = ENGBuildCamera::KeepCurrent;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building")
 	TArray<FNGBuildPart> Parts;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building|Cost")
+	TArray<FNGBuildCostEntry> BuildCost;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building|Cost", meta=(ClampMin="0", ClampMax="1"))
+	float RefundRatio = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building|Integrity", meta=(ClampMin="1"))
+	float MaxHealth = 100.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Building|Integrity", meta=(ClampMin="0"))
+	float BlockWeight = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Building|Integrity", meta=(ClampMin="0"))
+	float BlockMaxHorizontalLoad = 6.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Building|Integrity", meta=(ClampMin="0"))
+	float BlockMaxVerticalLoad = 12.f;
 
 	bool IsUsable() const;
 	FBox GetBounds() const;
+	FText FormatCostText() const;
 };
 
 UCLASS(DisplayName="Construction Access")

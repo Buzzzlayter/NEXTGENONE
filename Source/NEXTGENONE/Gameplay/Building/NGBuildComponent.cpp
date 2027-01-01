@@ -2,9 +2,14 @@
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildPlacement.h"
 #include "Gameplay/Building/NGBuiltStructure.h"
+#include "Gameplay/Interaction/NGItemPickup.h"
 #include "Gameplay/Character/NextgenoneCharacter.h"
 #include "Gameplay/StateMachine/NGCharacterStateMachineComponent.h"
 #include "Animation/AnimMontage.h"
+#include "AbilitySystem/NGAbilitySystem.h"
+#include "Gameplay/Building/NGBuildTags.h"
+#include "Gameplay/Building/NGFastBuilding.h"
+#include "GameFramework/Controller.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/LocalPlayer.h"
@@ -147,19 +152,229 @@ void UNGBuildComponent::ServerChooseBlueprint_Implementation(const UNGBuildDefin
 	PublishState();
 }
 
+void UNGBuildComponent::RotateBlock(int32 Direction)
+{
+	if (!State.bActive || bHolding || Direction == 0) return;
+	RotationOffset = (RotationOffset + FMath::Clamp(Direction, -24, 24) * (RotationStep / 15) + 144) % 24;
+	CandidateIndex = 0;
+	UpdatePreview();
+}
+
+void UNGBuildComponent::CycleRotationStep()
+{
+	if (!State.bActive || bHolding) return;
+	RotationStep = RotationStep == 90 ? 15 : (RotationStep == 45 ? 90 : RotationStep + 15);
+}
+
+void UNGBuildComponent::ShiftBlock(int32 Direction)
+{
+	if (!State.bActive || bHolding || !State.Blueprint || Direction == 0) return;
+	const double Height = State.Blueprint->GetBounds().GetSize().Z;
+	const int32 Steps = FMath::Clamp(DepthSteps + (Direction > 0 ? -1 : 1), 0, 9);
+	if (Steps > DepthSteps && Height * (10 - Steps) <= 50.) return;
+	DepthSteps = Steps;
+	UpdatePreview();
+}
+
+void UNGBuildComponent::CycleCandidate(int32 Direction)
+{
+	if (!State.bActive || bHolding || !bSnap || CandidateCount < 2) return;
+	CandidateIndex = (CandidateIndex + CandidateCount + (Direction < 0 ? -1 : 1)) % CandidateCount;
+	UpdatePreview();
+}
+
+void UNGBuildComponent::ToggleSnapping()
+{
+	if (!State.bActive || bHolding) return;
+	bSnap = !bSnap;
+	CandidateIndex = 0;
+	UpdatePreview();
+}
+
+bool UNGBuildComponent::CaptureView(FNGBuildCommand& Command) const
+{
+	const auto* Pawn = CastChecked<APawn>(GetOwner());
+	if (!State.bActive || !Pawn->IsLocallyControlled() || !Pawn->GetController()) return false;
+	FRotator ViewRotation;
+	Pawn->GetController()->GetPlayerViewPoint(Command.Origin, ViewRotation);
+	Command.Direction = ViewRotation.Vector();
+	Command.Blueprint = State.Blueprint;
+	Command.RotationTicks = (State.QuarterTurns * 6 + RotationOffset) % 24;
+	Command.Depth = DepthSteps;
+	Command.Candidate = bSnap ? CandidateIndex : MIN_int32;
+	return true;
+}
+
+void UNGBuildComponent::RequestPlace(bool bRepeat)
+{
+	if (!State.bActive || !State.Blueprint || (bRepeat && (!bHolding || bPendingPlacement))) return;
+	if (!bRepeat) EndPlacement();
+	UpdatePreview();
+	if (!bValidPlacement || !PreviewCommand.Blueprint || PreviewCommand.bRepeat != bRepeat) return;
+	bHolding = bSnap;
+	bPendingPlacement = true;
+	PreviewCommand.Sequence = ++PlacementSequence;
+	ServerSubmit(PreviewCommand);
+}
+
+void UNGBuildComponent::EndPlacement()
+{
+	++PlacementSequence;
+	bHolding = false;
+	bPendingPlacement = false;
+	FastAnchor.Reset();
+}
+
+void UNGBuildComponent::RequestDemolish()
+{
+	FNGBuildCommand Command;
+	if (!CaptureView(Command)) return;
+	const FNGBuildView View{Command.Origin, Command.Direction};
+	FHitResult Hit;
+	if (!FNGBuildPlacement::TraceView(*CastChecked<APawn>(GetOwner()), Hit, &View)) return;
+	Command.Anchor = Cast<ANGBuiltStructure>(Hit.GetActor());
+	if (!Command.Anchor) return;
+	Command.bDemolish = true;
+	ServerSubmit(Command);
+}
+
+void UNGBuildComponent::ServerSubmit_Implementation(const FNGBuildCommand& Command)
+{
+	const auto* Pawn = CastChecked<ANextgenoneCharacter>(GetOwner());
+	auto* ASC = Cast<UNGAbilitySystemComponent>(Pawn->GetAbilitySystemComponent());
+	const int32 PreviousCount = Placements.Num();
+	const auto Previous = PreviousCount ? Placements.Last() : TWeakObjectPtr<ANGBuiltStructure>();
+	if (ASC && ASC->GetAvatarActor() == Pawn && State.bActive && Command.Blueprint == State.Blueprint
+		&& !Command.Origin.ContainsNaN() && !Command.Direction.ContainsNaN() && Command.Direction.IsNormalized()
+		&& !Command.ExpectedLocation.ContainsNaN() && !Command.ExpectedRotation.ContainsNaN() && Command.ExpectedRotation.IsNormalized()
+		&& FVector::DistSquared(Command.Origin, Pawn->GetPawnViewLocation()) <= FMath::Square(1200.)
+		&& (Command.Candidate == MIN_int32 || (Command.Candidate >= 0 && Command.Candidate < 16))
+		&& Command.Depth <= 9 && Command.RotationTicks < 24
+		&& (!Command.bRepeat || (Previous.IsValid() && Previous.Get() == Command.Anchor && !Command.bDemolish)))
+	{
+		TGuardValue<const FNGBuildCommand*> Scope(ExecutingCommand, &Command);
+		static const FGameplayTag DemolishTag = FGameplayTag::RequestGameplayTag(TEXT("Input.Build.Demolish"));
+		ASC->TryActivateAbilityByInputTag(Command.bDemolish ? DemolishTag : TAG_NGBuildInputPlace);
+	}
+	if (!Command.bDemolish)
+		ClientPlacementResult(Command.Sequence, !Placements.IsEmpty() && Placements.Last() != Previous ? Placements.Last().Get() : nullptr);
+}
+
+void UNGBuildComponent::ClientPlacementResult_Implementation(uint32 Sequence, ANGBuiltStructure* Structure)
+{
+	if (Sequence != PlacementSequence) return;
+	bPendingPlacement = false;
+	if (Structure && bHolding) FastAnchor = Structure;
+	else if (!FastAnchor.IsValid()) EndPlacement();
+}
+
+void UNGBuildComponent::ResetBrush()
+{
+	EndPlacement();
+	CandidateTarget.Reset();
+	CandidateIndex = CandidateCount = DepthSteps = 0;
+	PreviewCommand = {};
+}
+
+bool UNGBuildComponent::CanAffordBlueprint(const UNGBuildDefinition* Blueprint) const
+{
+	if (!Blueprint) return false;
+	if (Blueprint->BuildCost.IsEmpty()) return true;
+	const UNGInventoryManagerComponent* Inv = Inventory.Get();
+	if (!Inv) return false;
+	for (const FNGBuildCostEntry& Entry : Blueprint->BuildCost)
+	{
+		if (!Entry.ItemClass || Entry.Count <= 0) continue;
+		if (Inv->GetTotalItemCountByDefinition(Entry.ItemClass) < Entry.Count) return false;
+	}
+	return true;
+}
+
+bool UNGBuildComponent::ConsumeBlueprintCost(const UNGBuildDefinition& Blueprint)
+{
+	if (Blueprint.BuildCost.IsEmpty()) return true;
+	if (!CanAffordBlueprint(&Blueprint)) return false;
+	UNGInventoryManagerComponent* Inv = Inventory.Get();
+	if (!Inv) return false;
+
+	TArray<FNGBuildCostEntry> Consumed;
+	for (const FNGBuildCostEntry& Entry : Blueprint.BuildCost)
+	{
+		if (!Entry.ItemClass || Entry.Count <= 0) continue;
+		if (!Inv->ConsumeItemsByDefinition(Entry.ItemClass, Entry.Count))
+		{
+			for (const FNGBuildCostEntry& Rollback : Consumed)
+			{
+				Inv->AddItemDefinition(Rollback.ItemClass, Rollback.Count);
+			}
+			return false;
+		}
+		Consumed.Add(Entry);
+	}
+	return true;
+}
+
+void UNGBuildComponent::RefundBlueprintCost(const UNGBuildDefinition& Blueprint, float Ratio, const FVector& DropOrigin)
+{
+	if (Ratio <= 0.f || Blueprint.BuildCost.IsEmpty()) return;
+	UNGInventoryManagerComponent* Inv = Inventory.Get();
+	UWorld* World = GetWorld();
+	for (const FNGBuildCostEntry& Entry : Blueprint.BuildCost)
+	{
+		if (!Entry.ItemClass || Entry.Count <= 0) continue;
+		const int32 RefundCount = FMath::FloorToInt(Entry.Count * Ratio);
+		if (RefundCount <= 0) continue;
+		if (Inv && Inv->CanAddItemDefinition(Entry.ItemClass, RefundCount))
+		{
+			Inv->AddItemDefinition(Entry.ItemClass, RefundCount);
+		}
+		else if (World)
+		{
+			FTransform SpawnTransform(FRotator::ZeroRotator, DropOrigin + FVector(0.f, 0.f, 30.f));
+			if (auto* Pickup = World->SpawnActorDeferred<ANGItemPickup>(ANGItemPickup::StaticClass(), SpawnTransform,
+				nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn))
+			{
+				Pickup->ItemClass = Entry.ItemClass;
+				Pickup->StackCount = RefundCount;
+				Pickup->FinishSpawning(SpawnTransform);
+				Pickup->PublishDrop();
+			}
+		}
+	}
+}
+
 bool UNGBuildComponent::Place()
 {
 	const UNGBuildDefinition* Blueprint = State.Blueprint;
-	if (!Blueprint || !GetAvailableBlueprints().ContainsByPredicate([Blueprint](const UNGBuildDefinition* Entry) { return Entry == Blueprint; }))
+	if (!Blueprint || !CanAffordBlueprint(Blueprint)
+		|| !GetAvailableBlueprints().ContainsByPredicate([Blueprint](const UNGBuildDefinition* Entry) { return Entry == Blueprint; }))
 		return false;
 	auto& Pawn = *CastChecked<APawn>(GetOwner());
-	const FNGBuildPlacement Placement = FNGBuildPlacement::Find(Pawn, *Blueprint, State.QuarterTurns);
-	if (!Placement.bCanPlace) return false;
+	FNGBuildPlacement Placement;
+	if (ExecutingCommand)
+	{
+		const auto& Command = *ExecutingCommand;
+		const FNGBuildView View{Command.Origin, Command.Direction};
+		Placement = Command.bRepeat
+			? NGFastBuilding::Find(Pawn, *Blueprint, Command.Anchor, View)
+			: FNGBuildPlacement::Find(Pawn, *Blueprint, Command.RotationTicks, Command.Candidate, &View, Command.Depth);
+		if (!Placement.Transform.GetLocation().Equals(Command.ExpectedLocation, 2.)
+			|| !Placement.Transform.GetRotation().Equals(Command.ExpectedRotation, .002)) return false;
+	}
+	else Placement = FNGBuildPlacement::Find(Pawn, *Blueprint, State.QuarterTurns * 6);
+	ANGBuiltStructure* Parent = ExecutingCommand && ExecutingCommand->bRepeat ? ExecutingCommand->Anchor.Get() : Placement.Target.Get();
+	if (!Placement.bCanPlace || ANGBuiltStructure::PredictSupport(*Blueprint, Placement.Transform, Parent) <= 0.f) return false;
+	if (!ConsumeBlueprintCost(*Blueprint)) return false;
 	auto* Structure = GetWorld()->SpawnActorDeferred<ANGBuiltStructure>(ANGBuiltStructure::StaticClass(),
 		Placement.Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-	if (!Structure) return false;
+	if (!Structure)
+	{
+		RefundBlueprintCost(*Blueprint, 1.f, Pawn.GetActorLocation());
+		return false;
+	}
 	Structure->Initialize(*Blueprint, *Pawn.GetPlayerState());
 	Structure->FinishSpawning(Placement.Transform);
+	Structure->AttachSupports(Parent);
 	if (Placements.Num() >= 32) Placements.RemoveAt(0);
 	Placements.Add(Structure);
 	if (PlacementMontage && !PlacementMontage->HasRootMotion()) MulticastPlayPlacement();
@@ -170,9 +385,20 @@ bool UNGBuildComponent::Demolish()
 {
 	const auto& Pawn = *CastChecked<APawn>(GetOwner());
 	FHitResult Hit;
-	if (!FNGBuildPlacement::TraceView(Pawn, Hit)) return false;
+	if (ExecutingCommand)
+	{
+		const FNGBuildView View{ExecutingCommand->Origin, ExecutingCommand->Direction};
+		if (!FNGBuildPlacement::TraceView(Pawn, Hit, &View) || Hit.GetActor() != ExecutingCommand->Anchor) return false;
+	}
+	else if (!FNGBuildPlacement::TraceView(Pawn, Hit)) return false;
 	auto* Structure = Cast<ANGBuiltStructure>(Hit.GetActor());
-	return Structure && Structure->WasBuiltBy(Pawn.GetPlayerState()) && Structure->Destroy();
+	TArray<FNGCollapsedBlock> Collapsed;
+	if (!Structure || !Structure->Dismantle(Pawn.GetPlayerState(), &Collapsed)) return false;
+	for (const FNGCollapsedBlock& Block : Collapsed)
+	{
+		if (Block.Definition) RefundBlueprintCost(*Block.Definition, Block.Definition->RefundRatio, Block.Location);
+	}
+	return true;
 }
 
 bool UNGBuildComponent::Undo()
@@ -180,8 +406,18 @@ bool UNGBuildComponent::Undo()
 	const auto& Pawn = *CastChecked<APawn>(GetOwner());
 	while (!Placements.IsEmpty())
 	{
-		auto* Structure = Placements.Pop().Get();
-		if (Structure && Structure->WasBuiltBy(Pawn.GetPlayerState())) return Structure->Destroy();
+		if (auto* Structure = Placements.Last().Get())
+		{
+			TArray<FNGCollapsedBlock> Collapsed;
+			if (!Structure->Dismantle(Pawn.GetPlayerState(), &Collapsed)) return false;
+			Placements.Pop();
+			for (const FNGCollapsedBlock& Block : Collapsed)
+			{
+				if (Block.Definition) RefundBlueprintCost(*Block.Definition, 1.f, Block.Location);
+			}
+			return true;
+		}
+		Placements.Pop();
 	}
 	return false;
 }
@@ -226,7 +462,12 @@ void UNGBuildComponent::OnRep_State()
 {
 	const bool bLocal = CastChecked<APawn>(GetOwner())->IsLocallyControlled();
 	SetComponentTickEnabled(State.bActive && (bLocal || GetOwner()->HasAuthority()));
-	if (!State.bActive || !bLocal) ClearPreview();
+	if (!State.bActive || !bLocal)
+	{
+		ClearPreview();
+		RotationOffset = 0;
+	}
+	else if (PreviewDefinition.Get() != State.Blueprint) ResetBrush();
 	RefreshMappingContext();
 	CastChecked<ANextgenoneCharacter>(GetOwner())->ApplyCombatPresentation();
 	OnBuildStateChanged.Broadcast();
@@ -279,8 +520,30 @@ void UNGBuildComponent::UpdatePreview()
 		}
 	}
 
-	const auto Placement = FNGBuildPlacement::Find(*CastChecked<APawn>(GetOwner()), *Blueprint, State.QuarterTurns);
-	bValidPlacement = Placement.bCanPlace;
+	const auto& Pawn = *CastChecked<APawn>(GetOwner());
+	PreviewCommand = {};
+	bValidPlacement = false;
+	if (!CaptureView(PreviewCommand)) return;
+	const FNGBuildView View{PreviewCommand.Origin, PreviewCommand.Direction};
+	PreviewCommand.bRepeat = bHolding && FastAnchor.IsValid();
+	PreviewCommand.Anchor = FastAnchor.Get();
+	auto Placement = PreviewCommand.bRepeat
+		? NGFastBuilding::Find(Pawn, *Blueprint, FastAnchor.Get(), View)
+		: FNGBuildPlacement::Find(Pawn, *Blueprint, PreviewCommand.RotationTicks, PreviewCommand.Candidate, &View, DepthSteps);
+	if (!PreviewCommand.bRepeat && bSnap && CandidateIndex && (CandidateTarget != Placement.Target || CandidateIndex >= Placement.CandidateCount))
+	{
+		CandidateIndex = PreviewCommand.Candidate = 0;
+		Placement = FNGBuildPlacement::Find(Pawn, *Blueprint, PreviewCommand.RotationTicks, 0, &View, DepthSteps);
+	}
+	CandidateTarget = Placement.Target;
+	CandidateCount = Placement.CandidateCount;
+	PreviewCommand.ExpectedLocation = Placement.Transform.GetLocation();
+	PreviewCommand.ExpectedRotation = Placement.Transform.GetRotation();
+	const auto* Parent = PreviewCommand.bRepeat ? FastAnchor.Get() : Placement.Target.Get();
+	const float MaxLoad = FMath::Max(Blueprint->BlockMaxHorizontalLoad, Blueprint->BlockMaxVerticalLoad);
+	Stability = Placement.bCanPlace && MaxLoad > 0.f
+		? ANGBuiltStructure::PredictSupport(*Blueprint, Placement.Transform, Parent) / MaxLoad : 0.f;
+	bValidPlacement = Stability > 0.f && CanAffordBlueprint(Blueprint);
 	PreviewRoot->SetVisibility(Placement.bHasTarget && (bValidPlacement || InvalidPreviewMaterial), true);
 	if (!Placement.bHasTarget) return;
 	PreviewRoot->SetWorldTransform(Placement.Transform);
@@ -291,6 +554,7 @@ void UNGBuildComponent::UpdatePreview()
 
 void UNGBuildComponent::ClearPreview()
 {
+	ResetBrush();
 	for (UStaticMeshComponent* Mesh : PreviewMeshes) Mesh->DestroyComponent();
 	PreviewMeshes.Reset();
 	if (PreviewRoot) PreviewRoot->DestroyComponent();

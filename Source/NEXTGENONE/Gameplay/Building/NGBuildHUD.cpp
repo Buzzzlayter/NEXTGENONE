@@ -7,6 +7,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -25,6 +26,7 @@
 #include "Input/UIInputHintWidget.h"
 #include "LayoutTemplate/LayoutTemplatesSorter.h"
 #include "LayoutTemplate/UILayoutTemplate.h"
+#include "Style/NGUIStyle.h"
 #include "Styling/CoreStyle.h"
 
 #define LOCTEXT_NAMESPACE "NGBuildHUD"
@@ -37,27 +39,26 @@ TSharedRef<SWidget> UNGBuildPanel::RebuildWidget()
 		WidgetTree->RootWidget = Canvas;
 		Canvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 
-		auto* Border = WidgetTree->ConstructWidget<UBorder>();
-		Border->SetBrushColor(FLinearColor(.025f, .045f, .06f, .94f));
-		Border->SetPadding(FMargin(18.f, 14.f));
-		Border->SetVisibility(ESlateVisibility::HitTestInvisible);
+		auto* OuterRows = WidgetTree->ConstructWidget<UVerticalBox>();
+		auto* GlassPanel = NGUIStyle::WrapInBlurredGlassPanel(WidgetTree, OuterRows, FMargin(18.f, 14.f));
+		GlassPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
 
-		PanelSlot = Canvas->AddChildToCanvas(Border);
+		PanelSlot = Canvas->AddChildToCanvas(GlassPanel);
 		PanelSlot->SetAnchors(FAnchors(.5f, 1.f));
 		PanelSlot->SetAlignment(FVector2D(.5f, 1.f));
 		PanelSlot->SetPosition(FVector2D(0.f, -24.f));
 		PanelSlot->SetAutoSize(true);
 
-		auto* OuterRows = WidgetTree->ConstructWidget<UVerticalBox>();
-		Border->SetContent(OuterRows);
-
 		auto* TopRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 		OuterRows->AddChildToVerticalBox(TopRow);
 
+		auto* IconFrame = WidgetTree->ConstructWidget<UBorder>();
+		NGUIStyle::ApplyGlassBorder(IconFrame, NGUIStyle::SubPanelFill, NGUIStyle::BorderSubtle, NGUIStyle::CardCornerRadius, NGUIStyle::BorderThickness, FMargin(4.f));
 		auto* IconBox = WidgetTree->ConstructWidget<USizeBox>();
 		IconBox->SetWidthOverride(64.f);
 		IconBox->SetHeightOverride(64.f);
-		auto* IconSlot = TopRow->AddChildToHorizontalBox(IconBox);
+		IconFrame->SetContent(IconBox);
+		auto* IconSlot = TopRow->AddChildToHorizontalBox(IconFrame);
 		IconSlot->SetVerticalAlignment(VAlign_Center);
 		IconSlot->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
 
@@ -70,6 +71,7 @@ TSharedRef<SWidget> UNGBuildPanel::RebuildWidget()
 
 		BlueprintText = WidgetTree->ConstructWidget<UTextBlock>();
 		BlueprintText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 13));
+		BlueprintText->SetColorAndOpacity(FSlateColor(NGUIStyle::TextPrimary));
 		InfoRows->AddChildToVerticalBox(BlueprintText)->SetPadding(FMargin(0.f, 0.f, 0.f, 2.f));
 
 		PlacementText = WidgetTree->ConstructWidget<UTextBlock>();
@@ -78,7 +80,7 @@ TSharedRef<SWidget> UNGBuildPanel::RebuildWidget()
 
 		BrushText = WidgetTree->ConstructWidget<UTextBlock>();
 		BrushText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 10));
-		BrushText->SetColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.84f, 0.90f)));
+		BrushText->SetColorAndOpacity(FSlateColor(NGUIStyle::TextSecondary));
 		InfoRows->AddChildToVerticalBox(BrushText);
 
 		ControlsHints = WidgetTree->ConstructWidget<UUIInputHintsWidget>();
@@ -174,12 +176,20 @@ void UNGBuildPanel::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	}
 
 	if (BlueprintText) BlueprintText->SetText(Definition ? Definition->DisplayName : LOCTEXT("NoBlueprint", "No blueprints in inventory"));
+	const bool bCanAfford = Definition && Builder->CanAffordBlueprint(Definition);
 	const bool bCanPlace = Builder->HasValidPlacement();
 	if (PlacementText)
 	{
-		PlacementText->SetColorAndOpacity(FSlateColor(bCanPlace ? FLinearColor(.35f, .9f, .85f) : FLinearColor(1.f, .65f, .42f)));
-		PlacementText->SetText(!Definition ? FText::GetEmpty() : bCanPlace
-			? LOCTEXT("Ready", "Ready to place") : LOCTEXT("Blocked", "Placement unavailable"));
+		PlacementText->SetColorAndOpacity(FSlateColor(bCanPlace ? NGUIStyle::StatusPositive : NGUIStyle::StatusWarning));
+		if (!Definition) PlacementText->SetText(FText::GetEmpty());
+		else if (!bCanAfford) PlacementText->SetText(FText::Format(LOCTEXT("NoResources", "Not enough resources ({0})"), Definition->FormatCostText()));
+		else if (bCanPlace)
+		{
+			const FText Cost = Definition->FormatCostText();
+			PlacementText->SetText(Cost.IsEmpty() ? LOCTEXT("Ready", "Ready to place")
+				: FText::Format(LOCTEXT("ReadyCost", "Ready to place  •  {0}"), Cost));
+		}
+		else PlacementText->SetText(LOCTEXT("Blocked", "Placement unavailable"));
 	}
 
 	const FIntVector4 Brush(Builder->GetRotationDegrees(), Builder->GetRotationStep(), Builder->GetDepthSteps() * 10,
@@ -199,136 +209,15 @@ void UNGBuildPanel::NativeTick(const FGeometry& Geometry, float DeltaTime)
 UNGBuildHUD::UNGBuildHUD()
 {
 	WidgetClass = UNGBuildPanel::StaticClass();
-	BlockPickerWidgetClass = UNGBuildBlockPickerWidget::StaticClass();
 }
 
 void UNGBuildHUD::Enter()
 {
-	auto* Controller = GetPlayerController();
-	if (!Controller || !Controller->GetLocalPlayer()) return;
-	BoundController = Controller;
-	Controller->OnPossessedPawnChanged.AddUniqueDynamic(this, &ThisClass::PawnChanged);
-	PawnChanged(nullptr, Controller->GetPawn());
-}
-
-void UNGBuildHUD::Exit(FName Event)
-{
-	CloseBlockPicker();
-	if (auto* Controller = BoundController.Get())
-		Controller->OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::PawnChanged);
-	BoundController.Reset();
-	if (auto* Previous = Building.Get()) Previous->OnBuildStateChanged.RemoveDynamic(this, &ThisClass::RefreshPanel);
-	Building.Reset();
-	if (auto* Input = CharacterInput.Get()) Input->OnBuildCatalogRequested.RemoveAll(this);
-	CharacterInput.Reset();
-	if (GetWidget()) Super::Exit(Event);
-}
-
-void UNGBuildHUD::PawnChanged(APawn* Previous, APawn* Current)
-{
-	CloseBlockPicker();
-	if (auto* OldBuilding = Building.Get()) OldBuilding->OnBuildStateChanged.RemoveDynamic(this, &ThisClass::RefreshPanel);
-	if (auto* Input = CharacterInput.Get()) Input->OnBuildCatalogRequested.RemoveAll(this);
-	const auto* Pawn = Cast<ANextgenoneCharacter>(Current);
-	Building = Pawn ? Pawn->Building.Get() : nullptr;
-	CharacterInput = Pawn ? Pawn->GameplayInput.Get() : nullptr;
-	if (auto* NewBuilding = Building.Get()) NewBuilding->OnBuildStateChanged.AddUniqueDynamic(this, &ThisClass::RefreshPanel);
-	if (auto* Input = CharacterInput.Get()) Input->OnBuildCatalogRequested.AddUObject(this, &ThisClass::ToggleBlockPicker);
-	RefreshPanel();
-}
-
-void UNGBuildHUD::RefreshPanel()
-{
-	const bool bShow = Building.IsValid() && Building->IsBuilding();
-	if (bShow && !GetWidget())
+	Super::Enter();
+	if (auto* Panel = Cast<UNGBuildPanel>(GetWidget()))
 	{
-		Super::Enter();
-		if (auto* Panel = Cast<UNGBuildPanel>(GetWidget()))
-		{
-			Panel->SetHintDefinitions(BuildHints, HintWidgetClass);
-		}
+		Panel->SetHintDefinitions(BuildHints, HintWidgetClass);
 	}
-	if (!bShow)
-	{
-		CloseBlockPicker();
-		if (GetWidget()) Super::Exit(NAME_None);
-	}
-	else if (BlockPicker && BlockPicker->IsPickerOpen())
-	{
-		BlockPicker->RefreshPicker();
-	}
-}
-
-void UNGBuildHUD::ToggleBlockPicker()
-{
-	if (!Building.IsValid() || !Building->IsBuilding()) return;
-	if (BlockPicker && BlockPicker->IsPickerOpen())
-	{
-		CloseBlockPicker();
-		return;
-	}
-
-	APlayerController* PC = GetPlayerController();
-	if (!PC || !PC->GetLocalPlayer()) return;
-
-	UClass* PickerClass = BlockPickerWidgetClass ? BlockPickerWidgetClass.Get() : UNGBuildBlockPickerWidget::StaticClass();
-	if (!BlockPicker)
-	{
-		BlockPicker = CreateWidget<UNGBuildBlockPickerWidget>(PC, PickerClass);
-		if (!BlockPicker) return;
-		BlockPicker->SetMountedState(GetState());
-		BlockPicker->SetHintConfig(PickerHints, HintWidgetClass);
-		BlockPicker->OnPickerClosed.BindUObject(this, &ThisClass::CloseBlockPicker);
-
-		bool bMountedToLayout = false;
-		if (BlockPickerPlaceholderID.IsValid() && GetState())
-		{
-			UHFSMStateComponent* SorterComp = nullptr;
-			GetState()->GetClosestComponentInHierarchyUp(ULayoutTemplatesSorter::StaticClass(), SorterComp);
-			if (auto* Sorter = Cast<ULayoutTemplatesSorter>(SorterComp))
-			{
-				PickerLayout = Sorter->GetLayer(BlockPickerLayer);
-			}
-			if (!PickerLayout)
-			{
-				UHFSMStateComponent* LayoutComp = nullptr;
-				GetState()->GetClosestComponentInHierarchyUp(UUILayoutTemplate::StaticClass(), LayoutComp);
-				PickerLayout = Cast<UUILayoutTemplate>(LayoutComp);
-			}
-			if (PickerLayout && PickerLayout->GetPlaceholders().Contains(BlockPickerPlaceholderID))
-			{
-				bMountedToLayout = PickerLayout->MountWidgetTo(BlockPicker, BlockPickerPlaceholderID);
-			}
-		}
-		if (!bMountedToLayout)
-		{
-			PickerLayout = nullptr;
-			BlockPicker->AddToPlayerScreen(50);
-		}
-	}
-
-	BlockPicker->OpenPicker(Building.Get());
-}
-
-void UNGBuildHUD::CloseBlockPicker()
-{
-	if (!BlockPicker) return;
-	UNGBuildBlockPickerWidget* PickerToClose = BlockPicker;
-	BlockPicker = nullptr;
-
-	PickerToClose->OnPickerClosed.Unbind();
-	PickerToClose->ClosePicker();
-	PickerToClose->SetMountedState(nullptr);
-
-	if (PickerLayout && BlockPickerPlaceholderID.IsValid())
-	{
-		PickerLayout->DemountWidget(PickerToClose, BlockPickerPlaceholderID);
-	}
-	else
-	{
-		PickerToClose->RemoveFromParent();
-	}
-	PickerLayout = nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

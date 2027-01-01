@@ -1,6 +1,7 @@
 #include "Gameplay/Combat/NGDamage.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/NGAbilitySystem.h"
+#include "Engine/DamageEvents.h"
 #include "GameplayTags/NGGameplayTags.h"
 #include "GameFramework/Pawn.h"
 
@@ -25,4 +26,16 @@ bool NGDamage::ApplyToPawn(APawn* Target, UAbilitySystemComponent* Source, float
 	Spec.Data->SetSetByCallerMagnitude(TAG_NGDamage, Damage);
 	Source->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
 	return true;
+}
+
+bool NGDamage::ApplyToActor(AActor* Target, AController* Instigator, AActor* Causer, float Damage, const FHitResult* Hit)
+{
+	if (!IsValid(Target) || !Target->HasAuthority() || !FMath::IsFinite(Damage) || Damage <= 0.f) return false;
+	if (Hit)
+	{
+		FPointDamageEvent Event(Damage, *Hit, (Hit->TraceEnd - Hit->TraceStart).GetSafeNormal(), nullptr);
+		return Target->TakeDamage(Damage, Event, Instigator, Causer) > 0.f;
+	}
+	FDamageEvent Event;
+	return Target->TakeDamage(Damage, Event, Instigator, Causer) > 0.f;
 }

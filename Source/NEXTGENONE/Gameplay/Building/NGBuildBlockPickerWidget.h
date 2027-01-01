@@ -43,10 +43,10 @@ public:
 	FVector2D IconSize = FVector2D(96.f, 96.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style")
-	FLinearColor NormalColor = FLinearColor(0.05f, 0.08f, 0.11f, 0.94f);
+	FLinearColor NormalColor = FLinearColor(0.014f, 0.014f, 0.017f, 0.54f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style")
-	FLinearColor SelectedColor = FLinearColor(0.11f, 0.30f, 0.34f, 0.98f);
+	FLinearColor SelectedColor = FLinearColor(0.11f, 0.115f, 0.13f, 0.80f);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;

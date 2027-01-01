@@ -72,12 +72,19 @@ void ANGBallisticProjectile::OnStopped(const FHitResult& Hit)
 	const auto* ASC = Cast<UNGPlayerAbilitySystemComponent>(SourceASC.Get());
 	const auto* Shooter = SourcePawn.Get();
 	if (Shooter && ASC && Shooter->GetPlayerState() == ASC->GetOwnerActor()
-		&& ASC->GetAvatarGeneration()==SourceLife) if (auto* Target=Cast<APawn>(Hit.GetActor()))
+		&& ASC->GetAvatarGeneration()==SourceLife)
 	{
-		if (NGDamage::ApplyToPawn(Target,SourceASC.Get(),Damage,&Hit))
+		if (auto* Target=Cast<APawn>(Hit.GetActor()))
 		{
-			FVector Direction=(Hit.TraceEnd-Hit.TraceStart).GetSafeNormal(); if (Direction.IsNearlyZero()) Direction=GetActorForwardVector();
-			if (auto* Reaction = Target->FindComponentByClass<UNGHitReactionComponent>()) Reaction->ApplyImpact(Hit,Direction,BodyImpulse);
+			if (NGDamage::ApplyToPawn(Target,SourceASC.Get(),Damage,&Hit))
+			{
+				FVector Direction=(Hit.TraceEnd-Hit.TraceStart).GetSafeNormal(); if (Direction.IsNearlyZero()) Direction=GetActorForwardVector();
+				if (auto* Reaction = Target->FindComponentByClass<UNGHitReactionComponent>()) Reaction->ApplyImpact(Hit,Direction,BodyImpulse);
+			}
+		}
+		else if (AActor* HitActor = Hit.GetActor())
+		{
+			NGDamage::ApplyToActor(HitActor, Shooter->GetController(), this, Damage, &Hit);
 		}
 	}
 	const bool bCharacterEffect = Cast<ACharacter>(Hit.GetActor()) && CharacterImpactFX;
