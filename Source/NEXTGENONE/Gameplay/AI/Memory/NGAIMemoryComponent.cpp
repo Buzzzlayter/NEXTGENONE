@@ -11,6 +11,7 @@
 #include "Perception/AISense_Hearing.h"
 #include "Perception/AIPerceptionTypes.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "TimerManager.h"
 
 void UNGAIMemoryComponent::BeginPlay()
@@ -46,6 +47,7 @@ void UNGAIMemoryComponent::SetEnabled(bool bEnable)
 	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(UpdateTimer);
 	Observations.Empty();
 	SelectedTarget.Reset();
+	NextSquadAlertTime = 0.;
 	if (auto* AI = Cast<ANGAIController>(GetOwner()))
 	{
 		if (!bEnabled && AI->GetPerceptionComponent()) AI->GetPerceptionComponent()->ForgetAll();
@@ -123,6 +125,11 @@ void UNGAIMemoryComponent::Refresh()
 		{ Best = &Candidate; BestDistance = Distance; }
 	}
 	SelectedTarget = Best ? Best->Actor : TWeakObjectPtr<AActor>();
+	if (Best && Best->bVisible && SquadAlertRadius > 0.f && Now >= NextSquadAlertTime)
+	{
+		NextSquadAlertTime = Now + 1.;
+		NotifySquadOfHostile(ControlledPawn, Best->Actor.Get(), SquadAlertRadius);
+	}
 	OnMemoryUpdated.Broadcast();
 }
 
@@ -130,4 +137,46 @@ const FNGTargetMemory* UNGAIMemoryComponent::GetTarget() const
 {
 	const auto* Record = Observations.Find(SelectedTarget);
 	return bEnabled && Record && IsCandidate(Record->Actor.Get()) ? Record : nullptr;
+}
+
+void UNGAIMemoryComponent::ReportSquadContact(AActor* HostileActor, const FVector& Location)
+{
+	if (!bEnabled || Location.ContainsNaN() || !IsCandidate(HostileActor) || !GetWorld()) return;
+	auto* Record = Observations.Find(HostileActor);
+	if (!Record)
+	{
+		if (Observations.Num() >= FMath::Clamp(MaxRememberedActors, 1, 256)) return;
+		Record = &Observations.Add(HostileActor);
+		Record->Actor = HostileActor;
+	}
+	Record->LastHeardLocation = Location;
+	Record->LastHeardTime = GetWorld()->GetTimeSeconds();
+	Refresh();
+}
+
+void UNGAIMemoryComponent::NotifySquadOfHostile(const AActor* AlertedActor, AActor* HostileActor, float Radius)
+{
+	if (!IsValid(AlertedActor) || !IsValid(HostileActor) || !FMath::IsFinite(Radius) || Radius <= 0.f) return;
+	UWorld* World = AlertedActor->GetWorld();
+	if (!World || World->GetNetMode() == NM_Client) return;
+	const auto* AlertedTeam = UNGTeamComponent::Find(AlertedActor);
+	if (!AlertedTeam || AlertedTeam->GetAttitudeTowards(HostileActor) != ETeamAttitude::Hostile) return;
+
+	const FVector Origin = AlertedActor->GetActorLocation();
+	const APawn* HostilePawn = Cast<APawn>(HostileActor);
+	const FVector HostileLocation = HostilePawn ? HostilePawn->GetPawnViewLocation() : HostileActor->GetActorLocation();
+	const double RadiusSq = FMath::Square(static_cast<double>(Radius));
+
+	for (TActorIterator<ANGAIController> It(World); It; ++It)
+	{
+		ANGAIController* AllyAI = *It;
+		APawn* AllyPawn = AllyAI ? AllyAI->GetPawn() : nullptr;
+		if (!IsValid(AllyPawn) || AllyPawn == AlertedActor || !AllyAI->HasAuthority()) continue;
+		if (AlertedTeam->GetAttitudeTowards(AllyPawn) != ETeamAttitude::Friendly) continue;
+		if (FVector::DistSquared(Origin, AllyPawn->GetActorLocation()) > RadiusSq) continue;
+		if (auto* AllyMemory = AllyAI->GetMemory())
+		{
+			AllyMemory->ReportSquadContact(HostileActor, HostileLocation);
+		}
+	}
 }

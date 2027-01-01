@@ -4,6 +4,7 @@
 #include "AbilitySystemGlobals.h"
 #include "Gameplay/AI/Memory/NGAIMemoryComponent.h"
 #include "Gameplay/AI/NGAIController.h"
+#include "Gameplay/AI/NGBotCharacter.h"
 #include "Gameplay/AI/NGAIEvents.h"
 #include "Gameplay/AI/States/NGAIFireBurstState.h"
 #include "Gameplay/AI/States/NGAITacticalDecisionState.h"
@@ -286,6 +287,15 @@ void UNGAITacticalPlanningState::EvaluateBranches(const APawn& Pawn, const FNGTa
 	MobilityChoice = Wait;
 	if (!Movement || !Movement->IsMovingOnGround() || bFlightActive)
 		return;
+	if (const auto* Bot = Cast<ANGBotCharacter>(&Pawn); Bot && Bot->ShouldEscortLeader())
+	{
+		if (const APawn* Leader = Bot->ResolveEscortLeader();
+			Leader && FVector::Dist(Pawn.GetActorLocation(), Leader->GetActorLocation()) > Bot->GetEscortLeashDistance())
+		{
+			MobilityChoice = Search;
+			return;
+		}
+	}
 	if (!Enemy)
 	{
 		MobilityChoice = Search;

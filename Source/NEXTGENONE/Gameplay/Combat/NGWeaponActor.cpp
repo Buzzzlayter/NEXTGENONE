@@ -29,7 +29,6 @@ void ANGWeaponActor::BeginPlay()
 		LaserSight = NewObject<UNGLaserSightComponent>(this, LaserSightClass, TEXT("LaserSight"), RF_Transient);
 		LaserSight->SetupAttachment(WeaponMesh, LaserSightSocket);
 		LaserSight->SetRelativeTransform(LaserSightOffset);
-		LaserSight->SetAffectTranslucentLighting(false);
 		LaserSight->RegisterComponent();
 	}
 	Super::BeginPlay();
@@ -43,21 +42,26 @@ void ANGWeaponActor::UpdateAimPresentation(const FVector& ViewOrigin, const FVec
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(NGAimPreview), false);
 	if (!Definition || !ResolveShotPath(ViewOrigin, ViewDirection, *Definition, Start, End, Params))
 	{
-		LaserSight->SetVisibility(false);
+		LaserSight->SetLaserActive(false);
 		return;
 	}
 
 	FHitResult Hit;
 	const FVector LaserOrigin = LaserSight->GetComponentLocation();
-	const FVector PreviewEnd = Start + (End - Start).GetSafeNormal() * UNGLaserSightComponent::MaxProjectionDistance;
+	const FVector PreviewDirection = (End - Start).GetSafeNormal();
+	const FVector PreviewEnd = Start + PreviewDirection * UNGLaserSightComponent::MaxProjectionDistance;
 	const bool bHitSurface = GetWorld()->LineTraceSingleByChannel(Hit, LaserOrigin, PreviewEnd, ECC_Visibility, Params);
-	if (bHitSurface) LaserSight->SetTargetPoint(Hit.ImpactPoint);
-	LaserSight->SetVisibility(bHitSurface);
+	LaserSight->SetLaserActive(true, true);
+	LaserSight->UpdateBeam(
+		LaserOrigin,
+		bHitSurface ? Hit.ImpactPoint : PreviewEnd,
+		bHitSurface,
+		bHitSurface ? Hit.ImpactNormal : -PreviewDirection);
 }
 
 void ANGWeaponActor::SetLaserSightVisible(bool bVisible)
 {
-	if (LaserSight) LaserSight->SetVisibility(bVisible);
+	if (LaserSight) LaserSight->SetLaserActive(bVisible, false);
 }
 
 APawn* ANGWeaponActor::GetPawn() const { return Cast<APawn>(GetOwner()); }

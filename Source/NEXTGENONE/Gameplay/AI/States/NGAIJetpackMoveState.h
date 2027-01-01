@@ -6,6 +6,7 @@
 #include "NGAIJetpackMoveState.generated.h"
 
 class UNGCharacterMovementComponent;
+class UNGPlanetNavComponent;
 class UEnvQuery;
 class ANavigationData;
 
@@ -48,6 +49,7 @@ private:
 	FNGAIAbilityInput JetpackInput;
 	TWeakObjectPtr<UNGCharacterMovementComponent> FlightMovement;
 	TWeakObjectPtr<const ANavigationData> LandingNavData;
+	TWeakObjectPtr<const UNGPlanetNavComponent> LandingPlanetNav;
 	FVector LandingNavAnchor = FVector::ZeroVector;
 	FVector LandingPoint = FVector::ZeroVector;
 	float LandingUpdateRemaining = 0.f;

@@ -6,6 +6,9 @@
 #include "Gameplay/Character/NextgenoneCharacter.h"
 #include "Gameplay/Combat/NGBallisticWeaponDefinition.h"
 #include "Gameplay/Combat/NGCombat.h"
+#include "Gameplay/Combat/NGLaserSightComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Gameplay/Inventory/NGPlayerInventoryManagerComponent.h"
 #include "Gameplay/Player/NextgenonePlayerState.h"
 #include "GameplayTags/NGGameplayTags.h"
@@ -111,6 +114,52 @@ TEST_CLASS(FNGCombatIntegrationTests, "NextGenOne.Combat.Integration")
 
 		ASC->RemoveLooseGameplayTag(TAG_NGWeaponAiming);
 		ASSERT_THAT(IsFalse(Pawn->Combat->IsAiming()));
+	}
+
+	TEST_METHOD(LaserSightComponent_UpdatesBeamDotAndOpenSpaceState)
+	{
+		UNGLaserSightComponent* Laser = NewObject<UNGLaserSightComponent>(Pawn, TEXT("TestLaserSight"));
+		Laser->SetupAttachment(Pawn->GetRootComponent());
+		Laser->RegisterComponent();
+
+		ASSERT_THAT(IsNotNull(Laser->GetBeamMeshComponent()));
+		ASSERT_THAT(IsNotNull(Laser->GetDotMeshComponent()));
+		ASSERT_THAT(IsNotNull(Laser->GetEmitterMeshComponent()));
+		ASSERT_THAT(IsNotNull(Laser->GetImpactLightComponent()));
+		ASSERT_THAT(IsFalse(Laser->GetBeamMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsFalse(Laser->GetDotMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsFalse(Laser->GetImpactLightComponent()->IsVisible()));
+
+		const FVector Origin(100.f, 0.f, 50.f);
+		const FVector HitPoint(1100.f, 0.f, 50.f);
+		const FVector HitNormal(-1.f, 0.f, 0.f);
+		Laser->SetLaserActive(true, true);
+		Laser->UpdateBeam(Origin, HitPoint, true, HitNormal);
+
+		ASSERT_THAT(IsTrue(Laser->IsLaserActive()));
+		ASSERT_THAT(IsTrue(Laser->HasSurfaceHit()));
+		ASSERT_THAT(IsTrue(Laser->GetBeamMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsTrue(Laser->GetDotMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsTrue(Laser->GetEmitterMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsTrue(Laser->GetImpactLightComponent()->IsVisible()));
+		ASSERT_THAT(IsFalse(Laser->IsComponentTickEnabled()));
+		ASSERT_THAT(IsTrue(Laser->GetBeamMeshComponent()->GetComponentLocation().Equals(FVector(600.f, 0.f, 50.f), 1.f)));
+		ASSERT_THAT(IsTrue(Laser->GetDotMeshComponent()->GetComponentLocation().X < HitPoint.X));
+
+		const FVector SpaceEnd(10100.f, 0.f, 50.f);
+		Laser->UpdateBeam(Origin, SpaceEnd, false, -FVector::ForwardVector);
+		ASSERT_THAT(IsFalse(Laser->HasSurfaceHit()));
+		ASSERT_THAT(IsTrue(Laser->GetBeamMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsTrue(Laser->GetEmitterMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsFalse(Laser->GetDotMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsFalse(Laser->GetImpactLightComponent()->IsVisible()));
+
+		Laser->SetLaserActive(false);
+		ASSERT_THAT(IsFalse(Laser->IsLaserActive()));
+		ASSERT_THAT(IsFalse(Laser->GetBeamMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsFalse(Laser->GetEmitterMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsFalse(Laser->GetDotMeshComponent()->IsVisible()));
+		ASSERT_THAT(IsFalse(Laser->GetImpactLightComponent()->IsVisible()));
 	}
 };
 

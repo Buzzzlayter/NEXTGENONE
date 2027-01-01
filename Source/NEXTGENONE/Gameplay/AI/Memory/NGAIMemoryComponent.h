@@ -30,15 +30,19 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="AI|Memory", meta=(ClampMin="1", ClampMax="256")) int32 MaxRememberedActors = 32;
 	/** A challenger must be this much closer before replacing an equally visible target. */
 	UPROPERTY(EditDefaultsOnly, Category="AI|Memory", meta=(ClampMin="0")) float TargetSwitchDistance = 300.f;
+	UPROPERTY(EditDefaultsOnly, Category="AI|Memory", meta=(ClampMin="0", Units="cm")) float SquadAlertRadius = 2500.f;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 	void SetEnabled(bool bEnable);
 	bool IsMemoryEnabled() const { return bEnabled; }
 	const FNGTargetMemory* GetTarget() const;
+	void ReportSquadContact(AActor* HostileActor, const FVector& Location);
+	static void NotifySquadOfHostile(const AActor* AlertedActor, AActor* HostileActor, float Radius = 2500.f);
 private:
 	TMap<TWeakObjectPtr<AActor>, FNGTargetMemory> Observations;
 	TWeakObjectPtr<AActor> SelectedTarget;
 	FTimerHandle UpdateTimer;
+	double NextSquadAlertTime = 0.;
 	bool bEnabled = false;
 	UFUNCTION() void PerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
 	void Refresh();

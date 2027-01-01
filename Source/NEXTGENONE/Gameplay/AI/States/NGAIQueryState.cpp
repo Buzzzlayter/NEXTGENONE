@@ -2,11 +2,55 @@
 
 #include "Gameplay/AI/NGAIController.h"
 #include "Gameplay/AI/Components/NGAIQueryResultsComponent.h"
+#include "Gameplay/AI/Memory/NGAIMemoryComponent.h"
+#include "Gameplay/Space/NGPlanetNavComponent.h"
 #include "EnvironmentQuery/EnvQuery.h"
 #include "EnvironmentQuery/EnvQueryManager.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_ActorBase.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_VectorBase.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+
+namespace
+{
+	bool TryPlanetNavFallback(const APawn* Pawn, const ANGAIController* Controller, const TArray<FEnvNamedValue>& QueryParams,
+		EEnvQueryRunMode::Type RunMode, TArray<FNGAIQueryItem>& OutItems)
+	{
+		if (!Pawn || !Controller || !Pawn->GetWorld()) return false;
+		const auto* Subsystem = Pawn->GetWorld()->GetSubsystem<UNGPlanetNavSubsystem>();
+		const UNGPlanetNavComponent* PlanetNav = Subsystem ? Subsystem->FindNavForLocation(Pawn->GetActorLocation()) : nullptr;
+		if (!PlanetNav || !PlanetNav->IsBuilt()) return false;
+
+		float MinDist = 500.f;
+		float MaxDist = 1800.f;
+		for (const FEnvNamedValue& Param : QueryParams)
+		{
+			const FString Name = Param.ParamName.ToString();
+			if (Name.Contains(TEXT("Min")) && Param.Value > 0.f) MinDist = Param.Value;
+			else if (Name.Contains(TEXT("Max")) && Param.Value > 0.f) MaxDist = Param.Value;
+		}
+		if (MaxDist < MinDist + 200.f) MaxDist = MinDist + 800.f;
+
+		const FNGTargetMemory* Target = Controller->GetMemory() ? Controller->GetMemory()->GetTarget() : nullptr;
+		const bool bHasTarget = Target != nullptr;
+		const FVector TargetLoc = bHasTarget ? Target->GetKnownLocation() : Pawn->GetActorLocation();
+		const int32 MaxResults = (RunMode == EEnvQueryRunMode::SingleResult) ? 1 : 8;
+
+		TArray<TPair<FVector, float>> Scored;
+		PlanetNav->FindTacticalPoints(Pawn->GetActorLocation(), TargetLoc, bHasTarget, MinDist, MaxDist, MaxResults, Scored);
+		if (Scored.IsEmpty()) return false;
+
+		OutItems.Reserve(Scored.Num());
+		for (const auto& Entry : Scored)
+		{
+			FNGAIQueryItem Item;
+			Item.Location = Entry.Key;
+			Item.Score = Entry.Value;
+			OutItems.Add(Item);
+		}
+		return true;
+	}
+}
 
 void UNGAIQueryState::StartAction()
 {
@@ -45,7 +89,17 @@ void UNGAIQueryState::StartAction()
 		{ FinishAction(ENGAIActionResult::Aborted, TEXT("Gameplay readiness lost during EQS")); return; }
 		if (!QueryResult.IsValid() || !QueryResult->IsSuccessful() || QueryResult->Items.IsEmpty()
 			|| !QueryResult->ItemType || !QueryResult->ItemType->IsChildOf(UEnvQueryItemType_VectorBase::StaticClass()))
-		{ FinishAction(ENGAIActionResult::Failed, TEXT("EQS failed, empty or unsupported result")); return; }
+		{
+			TArray<FNGAIQueryItem> FallbackItems;
+			if (TryPlanetNavFallback(ExpectedPawn.Get(), ActionController.Get(), QueryParams, RunMode, FallbackItems)
+				&& Output.IsValid() && Output->StoreQueryResult(OutputKey, ExpectedPawn.Get(), OutputSession, MoveTemp(FallbackItems)))
+			{
+				FinishAction(ENGAIActionResult::Succeeded, TEXT("PlanetNav tactical query stored"));
+				return;
+			}
+			FinishAction(ENGAIActionResult::Failed, TEXT("EQS failed, empty or unsupported result"));
+			return;
+		}
 		const bool bActorItems = QueryResult->ItemType->IsChildOf(UEnvQueryItemType_ActorBase::StaticClass());
 		TArray<FNGAIQueryItem> Items;
 		Items.Reserve(QueryResult->Items.Num());
@@ -63,7 +117,17 @@ void UNGAIQueryState::StartAction()
 		{ FinishAction(ENGAIActionResult::Failed, TEXT("EQS result owner no longer active")); return; }
 		FinishAction(ENGAIActionResult::Succeeded, TEXT("EQS result stored"));
 	}));
-	if (QueryID == INDEX_NONE) FinishAction(ENGAIActionResult::Failed, TEXT("EQS request rejected"));
+	if (QueryID == INDEX_NONE)
+	{
+		TArray<FNGAIQueryItem> FallbackItems;
+		if (TryPlanetNavFallback(ExpectedPawn.Get(), ActionController.Get(), QueryParams, RunMode, FallbackItems)
+			&& Output.IsValid() && Output->StoreQueryResult(OutputKey, ExpectedPawn.Get(), OutputSession, MoveTemp(FallbackItems)))
+		{
+			FinishAction(ENGAIActionResult::Succeeded, TEXT("PlanetNav tactical query stored"));
+			return;
+		}
+		FinishAction(ENGAIActionResult::Failed, TEXT("EQS request rejected"));
+	}
 }
 
 void UNGAIQueryState::ReleaseActionResources()

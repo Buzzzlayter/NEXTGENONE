@@ -48,6 +48,8 @@ void ANextgenoneGameMode::InitStartSpot_Implementation(AActor* StartSpot, AContr
 
 	if (PlayerStart && !PlayerStart->PlayerStartTag.IsNone())
 		Team->SetTeamName(PlayerStart->PlayerStartTag);
+	else if (!DefaultPlayerTeamName.IsNone())
+		Team->SetTeamName(DefaultPlayerTeamName);
 }
 
 ANextgenoneGameMode::ANextgenoneGameMode()
