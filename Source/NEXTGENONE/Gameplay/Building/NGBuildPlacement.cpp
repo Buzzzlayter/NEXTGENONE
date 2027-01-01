@@ -2,6 +2,7 @@
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildSurface.h"
 #include "Gameplay/Building/NGBuildSnapGeometry.h"
+#include "Gameplay/Building/NGBuildSnapSelection.h"
 #include "Gameplay/Building/NGBuiltStructure.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -128,6 +129,19 @@ namespace
 		FVector Normal = FVector::UpVector;
 		double Score = 0.;
 	};
+
+	bool RankSnapCandidates(const FSnapCandidate& A, const FSnapCandidate& B)
+	{
+		return NGBuildSnap::RankBefore(A, B, [](const FSnapCandidate& First, const FSnapCandidate& Second)
+		{
+			// Coincident ports can belong to different supports. Avoid process-local actor IDs.
+			if (First.Target == Second.Target) return false;
+			const auto* Left = First.Target.Get();
+			const auto* Right = Second.Target.Get();
+			if (!Left || !Right) return Left != nullptr;
+			return NGBuildSnap::GeometryKey(Left->GetActorTransform()) < NGBuildSnap::GeometryKey(Right->GetActorTransform());
+		});
+	}
 
 	bool HasExplicitSnapSockets(const UNGBuildDefinition& Definition)
 	{
@@ -684,7 +698,7 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 				}
 			}
 
-			Candidates.StableSort([](const FSnapCandidate& A, const FSnapCandidate& B) { return A.Score < B.Score; });
+			Candidates.StableSort(RankSnapCandidates);
 
 			TArray<FSnapCandidate> UniqueCandidates;
 			UniqueCandidates.Reserve(FMath::Min(Candidates.Num(), 32));
@@ -725,7 +739,7 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 					const double MaxScore = Pool[0].Score + Hysteresis;
 					for (int32 i = 0; i < PoolCount; ++i)
 					{
-						if (Pool[i].Score > MaxScore) break;
+						if (Pool[i].Score > MaxScore) continue;
 						if (Pool[i].Transform.GetLocation().Equals(PreferredTransform->GetLocation(), 2.0)
 							&& Pool[i].Transform.GetRotation().Equals(PreferredTransform->GetRotation(), 0.01))
 						{
@@ -743,6 +757,11 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 						return Result;
 					}
 					Index = Match;
+				}
+				if (View && View->ExpectedSnap)
+				{
+					Index = NGBuildSnap::FindExpected(ValidCandidates, Candidate, *View->ExpectedSnap);
+					if (Index == INDEX_NONE) return Result;
 				}
 				const FSnapCandidate& Picked = Pool[Index];
 				Result.Transform = Picked.Transform;
@@ -945,7 +964,7 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 			}
 		}
 
-		Candidates.StableSort([](const FSnapCandidate& A, const FSnapCandidate& B) { return A.Score < B.Score; });
+		Candidates.StableSort(RankSnapCandidates);
 
 		TArray<FSnapCandidate> UniqueCandidates;
 		UniqueCandidates.Reserve(FMath::Min(Candidates.Num(), 32));
@@ -991,7 +1010,7 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 				const double MaxScore = Pool[0].Score + Hysteresis;
 				for (int32 i = 0; i < PoolCount; ++i)
 				{
-					if (Pool[i].Score > MaxScore) break;
+					if (Pool[i].Score > MaxScore) continue;
 					if (Pool[i].Transform.GetLocation().Equals(PreferredTransform->GetLocation(), 2.0)
 						&& Pool[i].Transform.GetRotation().Equals(PreferredTransform->GetRotation(), 0.01))
 					{
@@ -1009,6 +1028,11 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 					return Result;
 				}
 				Index = Match;
+			}
+			if (View && View->ExpectedSnap)
+			{
+				Index = NGBuildSnap::FindExpected(ValidCandidates, Candidate, *View->ExpectedSnap);
+				if (Index == INDEX_NONE) return Result;
 			}
 			const FSnapCandidate& Picked = Pool[Index];
 			Result.Transform = Picked.Transform;

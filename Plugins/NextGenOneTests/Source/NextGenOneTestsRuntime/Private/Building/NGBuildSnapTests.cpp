@@ -3,8 +3,68 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Gameplay/Building/NGBuildSnapSelection.h"
 #include "Gameplay/Building/NGBuildSnapAnchor.h"
 #include "Gameplay/Building/NGBuiltStructure.h"
+
+namespace
+{
+	struct FTestSnapOption
+	{
+		FTransform Transform;
+		double Score;
+		FVector Point = FVector::ZeroVector;
+		FVector Normal = FVector::UpVector;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGSnapOrderTest, "NextGenOne.Building.Snap.EqualScorePermutation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNGSnapOrderTest::RunTest(const FString& Parameters)
+{
+	const FTransform A(FVector(-50., 0., 0.));
+	const FTransform B(FVector(50., 0., 0.));
+	for (double Delta : {0., .00001, -.00001})
+	{
+		TArray<FTestSnapOption> Options{{B, 45.}, {A, 50. + Delta}, {B, 50.}};
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			Options.StableSort([](const FTestSnapOption& Left, const FTestSnapOption& Right)
+			{
+				return NGBuildSnap::RankBefore(Left, Right, [](const auto&, const auto&) { return false; });
+			});
+			TestTrue(TEXT("Lower scores win"), Options[0].Score == 45.);
+			TestTrue(TEXT("Equal and near-equal scores use geometry"), Options[1].Transform.Equals(A));
+			Options.Swap(1, 2);
+		}
+	}
+	const FQuat HalfTurn(0., 0., 1., 0.);
+	TestTrue(TEXT("Equivalent rotations have one key"),
+		NGBuildSnap::GeometryKey(FTransform(HalfTurn)) == NGBuildSnap::GeometryKey(FTransform(HalfTurn * -1.)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGSnapServerSelectionTest, "NextGenOne.Building.Snap.ServerCandidateReorder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNGSnapServerSelectionTest::RunTest(const FString& Parameters)
+{
+	const FTransform A(FVector(-50., 0., 0.));
+	const FTransform B(FVector(50., 0., 0.));
+	TArray<FTestSnapOption> Valid{{B, 10.}, {A, 11.}};
+	TestEqual(TEXT("Stale index resolves to requested option"), NGBuildSnap::FindExpected(Valid, 0, A), 1);
+	TestEqual(TEXT("Shrunken pool can still match"), NGBuildSnap::FindExpected(Valid, 15, B), 0);
+	TestEqual(TEXT("No arbitrary placement"), NGBuildSnap::FindExpected(Valid, 0, FTransform::Identity), INDEX_NONE);
+	const FTransform Rotated(FQuat(FVector::UpVector, .1), A.GetLocation());
+	TestEqual(TEXT("Wrong rotation rejected"), NGBuildSnap::FindExpected(Valid, 1, Rotated), INDEX_NONE);
+	Valid.RemoveAt(1);
+	TestEqual(TEXT("Blocked candidate rejected"), NGBuildSnap::FindExpected(Valid, 0, A), INDEX_NONE);
+	while (Valid.Num() < 16) Valid.Add(FTestSnapOption{B, 10.});
+	Valid.Add(FTestSnapOption{A, 11.});
+	TestEqual(TEXT("Hidden options cannot be selected"), NGBuildSnap::FindExpected(Valid, 0, A), INDEX_NONE);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGBuildRotationAnchorTest, "NextGenOne.Building.Snap.RotationAnchor",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -354,6 +414,12 @@ bool FNGDeckEdgeTest::RunTest(const FString& Parameters)
 			const FNGBuildView View{Eyes, (Aim - Eyes).GetSafeNormal()};
 			const auto Pick = FNGBuildPlacement::Find(*Pawn, *Deck, 0, 0, &View);
 			TestTrue(TEXT("Deck snaps over half-buried rails"), Pick.bSnapped && Pick.bCanPlace && Pick.Target == Anchor);
+			const FNGBuildView ServerView{Eyes, View.Direction, nullptr, &Pick.Transform};
+			const auto Replay = FNGBuildPlacement::Find(*Pawn, *Deck, 0, 15, &ServerView);
+			TestTrue(TEXT("Replay with stale index recovers preview"), Replay.bCanPlace && Replay.Transform.Equals(Pick.Transform));
+			const FTransform Remote(FVector(100000., 0., 0.));
+			const FNGBuildView InvalidView{Eyes, View.Direction, nullptr, &Remote};
+			TestFalse(TEXT("Unknown snap rejected"), FNGBuildPlacement::Find(*Pawn, *Deck, 0, 0, &InvalidView).bCanPlace);
 			TestTrue(TEXT("Adjacent deck stays level on aimed side"), Pick.Transform.TransformPosition(Bounds.GetCenter())
 				.Equals(Bounds.GetCenter() + Axis * Bounds.GetSize(), 2.));
 		}

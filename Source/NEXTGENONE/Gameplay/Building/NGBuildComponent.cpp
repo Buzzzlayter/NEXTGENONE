@@ -2,6 +2,7 @@
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildPreferences.h"
 #include "Gameplay/Building/NGBuildPlacement.h"
+#include "Gameplay/Building/NGBuildSnapSelection.h"
 #include "Gameplay/Building/NGBuildSurface.h"
 #include "Gameplay/Building/NGBuiltStructure.h"
 #include "Gameplay/Interaction/NGItemPickup.h"
@@ -385,12 +386,12 @@ bool UNGBuildComponent::Place()
 	if (ExecutingCommand)
 	{
 		const auto& Command = *ExecutingCommand;
-		const FNGBuildView View{Command.Origin, Command.Direction};
+		const FTransform Expected(Command.ExpectedRotation, Command.ExpectedLocation);
+		const FNGBuildView View{Command.Origin, Command.Direction, nullptr, Command.bRepeat ? nullptr : &Expected};
 		Placement = Command.bRepeat
 			? NGFastBuilding::Find(Pawn, *Blueprint, Command.Anchor, View)
 			: FNGBuildPlacement::Find(Pawn, *Blueprint, Command.RotationTicks, Command.Candidate, &View, Command.Depth);
-		if (!Placement.Transform.GetLocation().Equals(Command.ExpectedLocation, 2.)
-			|| !Placement.Transform.GetRotation().Equals(Command.ExpectedRotation, .002)) return false;
+		if (!NGBuildSnap::MatchesExpected(Placement.Transform, Expected)) return false;
 	}
 	else Placement = FNGBuildPlacement::Find(Pawn, *Blueprint, State.QuarterTurns * 6);
 	ANGBuiltStructure* Parent = ExecutingCommand && ExecutingCommand->bRepeat ? ExecutingCommand->Anchor.Get() : Placement.Target.Get();

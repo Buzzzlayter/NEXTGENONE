@@ -12,6 +12,7 @@ struct FNGBuildView
 	FVector Origin = FVector::ZeroVector;
 	FVector Direction = FVector::ForwardVector;
 	const FNGBuildSnapAnchor* LockedAnchor = nullptr;
+	const FTransform* ExpectedSnap = nullptr;
 };
 
 struct FNGSupportLeg
