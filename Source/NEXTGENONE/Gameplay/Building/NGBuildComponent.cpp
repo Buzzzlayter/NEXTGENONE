@@ -27,7 +27,7 @@ UNGBuildComponent::UNGBuildComponent()
 	SetIsReplicatedByDefault(true);
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
-	PrimaryComponentTick.TickInterval = 1.f / 30.f;
+	PrimaryComponentTick.TickInterval = 0.f;
 }
 
 void UNGBuildComponent::BeginPlay()
@@ -521,6 +521,7 @@ void UNGBuildComponent::UpdateDemolishPreview()
 void UNGBuildComponent::OnRep_State()
 {
 	const bool bLocal = CastChecked<APawn>(GetOwner())->IsLocallyControlled();
+	PrimaryComponentTick.TickInterval = bLocal ? 0.f : 0.1f;
 	SetComponentTickEnabled(State.bActive && (bLocal || GetOwner()->HasAuthority()));
 	if (!State.bActive || !bLocal)
 	{
