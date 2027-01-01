@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Gameplay/Building/NGBuildSnapAnchor.h"
 
 class ANGBuiltStructure;
 class APawn;
@@ -10,15 +11,18 @@ struct FNGBuildView
 {
 	FVector Origin = FVector::ZeroVector;
 	FVector Direction = FVector::ForwardVector;
+	const FNGBuildSnapAnchor* LockedAnchor = nullptr;
 };
 
 struct FNGBuildPlacement
 {
 	FTransform Transform;
 	TWeakObjectPtr<ANGBuiltStructure> Target;
+	FVector AimPoint = FVector::ZeroVector;
 	FVector SnapPoint = FVector::ZeroVector;
 	FVector SnapNormal = FVector::UpVector;
 	int32 CandidateCount = 0;
+	int32 CandidateIndex = 0;
 	bool bHasTarget = false;
 	bool bSnapped = false;
 	bool bCanPlace = false;

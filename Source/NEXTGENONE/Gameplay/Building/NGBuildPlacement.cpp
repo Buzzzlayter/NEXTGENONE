@@ -174,6 +174,7 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 	FNGBuildPlacement Result;
 	FHitResult Hit;
 	if (!Definition.IsUsable() || !TraceView(Pawn, Hit, View)) return Result;
+	Result.AimPoint = Hit.ImpactPoint;
 	UPrimitiveComponent* Surface = Hit.GetComponent();
 	auto* Structure = Cast<ANGBuiltStructure>(Hit.GetActor());
 	if (!Surface) return Result;
@@ -287,7 +288,18 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 		if (!Pool.IsEmpty())
 		{
 			const int32 PoolCount = FMath::Min(Pool.Num(), 16);
-			const int32 Index = FMath::Clamp(Candidate, 0, PoolCount - 1);
+			int32 Index = FMath::Clamp(Candidate, 0, PoolCount - 1);
+			if (View && View->LockedAnchor && View->LockedAnchor->Holds(Result.AimPoint))
+			{
+				const int32 Match = View->LockedAnchor->FindMatch(Pool, PoolCount);
+				if (Match == INDEX_NONE)
+				{
+					Result.CandidateCount = PoolCount;
+					return Result;
+				}
+				Index = Match;
+			}
+			Result.CandidateIndex = Index;
 			const FSnapCandidate& Picked = Pool[Index];
 			Result.Transform = Picked.Transform;
 			Result.Target = Picked.Target;

@@ -3,6 +3,39 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Gameplay/Building/NGBuildSnapAnchor.h"
+#include "Gameplay/Building/NGBuiltStructure.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGBuildRotationAnchorTest, "NextGenOne.Building.Snap.RotationAnchor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNGBuildRotationAnchorTest::RunTest(const FString& Parameters)
+{
+	struct FOption
+	{
+		TWeakObjectPtr<ANGBuiltStructure> Target;
+		FVector Point;
+		FVector Normal;
+	};
+	const auto Target = TWeakObjectPtr<ANGBuiltStructure>(GetMutableDefault<ANGBuiltStructure>());
+	const FVector Corner(200., 300., 100.);
+	const FVector Side = FVector::ForwardVector;
+	const FNGBuildSnapAnchor Anchor{Target, Corner, Side, Corner, true};
+	TArray<FOption> Options{
+		{Target, Corner + FVector::RightVector * 100., Side},
+		{Target, Corner, -Side},
+		{nullptr, Corner, Side},
+		{Target, Corner, Side}};
+	TestTrue(TEXT("Small aim drift keeps anchor"), Anchor.Holds(Corner + Side));
+	TestFalse(TEXT("Moving aim releases anchor"), Anchor.Holds(Corner + Side * 20.));
+	TestEqual(TEXT("Reordered candidates retain fixed corner and face"), Anchor.FindMatch(Options, Options.Num()), 3);
+	Options.Swap(0, 3);
+	TestEqual(TEXT("A new rotation can rank the original corner first"), Anchor.FindMatch(Options, Options.Num()), 0);
+	Options.RemoveAt(0);
+	TestEqual(TEXT("No jump to a different face when blocked"), Anchor.FindMatch(Options, Options.Num()), INDEX_NONE);
+	return true;
+}
+
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildSurface.h"
 #include "Components/BoxComponent.h"

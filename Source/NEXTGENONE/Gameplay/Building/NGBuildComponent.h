@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Gameplay/Building/NGBuildSnapAnchor.h"
 #include "NGBuildComponent.generated.h"
 
 class ANGBuiltStructure;
@@ -135,6 +136,7 @@ private:
 	FNGBuildCommand PreviewCommand;
 	TWeakObjectPtr<ANGBuiltStructure> FastAnchor;
 	TWeakObjectPtr<ANGBuiltStructure> CandidateTarget;
+	FNGBuildSnapAnchor SnapAnchor;
 	float Stability = 0.f;
 	int32 RotationStep = 15;
 	int32 RotationOffset = 0;

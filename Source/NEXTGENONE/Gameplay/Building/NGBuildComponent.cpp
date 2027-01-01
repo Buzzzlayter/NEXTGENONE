@@ -156,6 +156,7 @@ void UNGBuildComponent::ServerChooseBlueprint_Implementation(const UNGBuildDefin
 void UNGBuildComponent::RotateBlock(int32 Direction)
 {
 	if (!State.bActive || bHolding || Direction == 0) return;
+	SnapAnchor.bLocked = SnapAnchor.Target.IsValid();
 	RotationOffset = (RotationOffset + FMath::Clamp(Direction, -24, 24) * (RotationStep / 15) + 144) % 24;
 	CandidateIndex = 0;
 	UpdatePreview();
@@ -180,6 +181,7 @@ void UNGBuildComponent::ShiftBlock(int32 Direction)
 void UNGBuildComponent::CycleCandidate(int32 Direction)
 {
 	if (!State.bActive || bHolding || !bSnap || CandidateCount < 2) return;
+	SnapAnchor.bLocked = false;
 	CandidateIndex = (CandidateIndex + CandidateCount + (Direction < 0 ? -1 : 1)) % CandidateCount;
 	UpdatePreview();
 }
@@ -187,6 +189,7 @@ void UNGBuildComponent::CycleCandidate(int32 Direction)
 void UNGBuildComponent::ToggleSnapping()
 {
 	if (!State.bActive || bHolding) return;
+	SnapAnchor = {};
 	bSnap = !bSnap;
 	CandidateIndex = 0;
 	UpdatePreview();
@@ -279,6 +282,7 @@ void UNGBuildComponent::ResetBrush()
 {
 	EndPlacement();
 	CandidateTarget.Reset();
+	SnapAnchor = {};
 	CandidateIndex = CandidateCount = DepthSteps = 0;
 	PreviewCommand = {};
 }
@@ -615,7 +619,7 @@ void UNGBuildComponent::UpdatePreview()
 	PreviewCommand = {};
 	bValidPlacement = false;
 	if (!CaptureView(PreviewCommand)) return;
-	const FNGBuildView View{PreviewCommand.Origin, PreviewCommand.Direction};
+	const FNGBuildView View{PreviewCommand.Origin, PreviewCommand.Direction, SnapAnchor.bLocked ? &SnapAnchor : nullptr};
 	PreviewCommand.bRepeat = bHolding && FastAnchor.IsValid();
 	PreviewCommand.Anchor = FastAnchor.Get();
 	auto Placement = PreviewCommand.bRepeat
@@ -628,6 +632,19 @@ void UNGBuildComponent::UpdatePreview()
 	}
 	CandidateTarget = Placement.Target;
 	CandidateCount = Placement.CandidateCount;
+	if (SnapAnchor.Holds(Placement.AimPoint) && !PreviewCommand.bRepeat)
+	{
+		if (!Placement.bSnapped || Placement.Target != SnapAnchor.Target)
+		{
+			Placement.bHasTarget = Placement.bCanPlace = false;
+		}
+	}
+	else if (!PreviewCommand.bRepeat && Placement.bSnapped && Placement.bCanPlace)
+	{
+		SnapAnchor = {Placement.Target, Placement.SnapPoint, Placement.SnapNormal, Placement.AimPoint, false};
+	}
+	else SnapAnchor = {};
+	if (Placement.bSnapped && !PreviewCommand.bRepeat) PreviewCommand.Candidate = Placement.CandidateIndex;
 	PreviewCommand.ExpectedLocation = Placement.Transform.GetLocation();
 	PreviewCommand.ExpectedRotation = Placement.Transform.GetRotation();
 	const auto* Parent = PreviewCommand.bRepeat ? FastAnchor.Get() : Placement.Target.Get();
