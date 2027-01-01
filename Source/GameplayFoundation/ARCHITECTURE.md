@@ -2,7 +2,7 @@
 
 Общее runtime ядро GAS, ввода и инвентаря. Модуль зависит от Unreal Engine, GameplayAbilities, Enhanced Input и сетевых API. `NEXTGENONE` использует его контракты. В `GameplayFoundation` не добавляем зависимости на проектные классы, ALS, `UIModule` или GCFSM.
 
-Перед изменениями прочитай [общие правила работы с проектом](../../Docs/WorkingAgreement.md).
+Перед изменениями прочитай [общие правила работы с проектом](../../AGENTS.md).
 
 ## GAS и ввод
 

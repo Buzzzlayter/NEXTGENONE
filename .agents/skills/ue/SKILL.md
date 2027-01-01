@@ -23,7 +23,7 @@ Codex mcp list        # expect e.g.:  unreal-mcp: http://127.0.0.1:8000/mcp (HTT
 ```
 
 - **If it's Connected** → go to step 2.
-- **If missing/disconnected**, check the intended checkout with `python ng.py status` (Windows). Follow AGENTS.md and Docs/WorkingAgreement.md. The project uses StartEditorFast.cmd and its DDC setting. Start or build only within authorized scope, without interrupting the user's editor, PIE, unsaved assets or build. If the editor is already open but tool discovery is unavailable, inspect the verified project-specific MCP endpoint or use existing ng.py commands. Do not restart Codex or the editor on your own.
+- **If missing/disconnected**, check the intended checkout with `python ng.py status` (Windows). Follow AGENTS.md. The project uses StartEditorFast.cmd and its DDC setting. Start or build only within authorized scope, without interrupting the user's editor, PIE, unsaved assets or build. If the editor is already open but tool discovery is unavailable, inspect the verified project-specific MCP endpoint or use existing ng.py commands. Do not restart Codex or the editor on your own.
 
 > If the native tools are unavailable, prefer the existing `ng.py` operations within authorized task scope. Do not route around approval requirements using raw HTTP or another client.
 
@@ -56,7 +56,7 @@ mcp__unreal-mcp__call_tool {
 - **Property edits:** before `ObjectTools.set_properties` / UMG edits, ALWAYS call
   `ObjectTools.list_properties` first — names vary per class and can't be guessed; wrong names
   fail silently.
-- **Mutating calls:** run only within the authorized task; follow WorkingAgreement and preserve live MCP approvals. Never stop the user's PIE, overwrite unsaved work, delete assets, mass resave or restart the editor. Verify affected packages and the actual result.
+- **Mutating calls:** run only within the authorized task; follow AGENTS.md and preserve live MCP approvals. Never stop the user's PIE, overwrite unsaved work, delete assets, mass resave or restart the editor. Verify affected packages and the actual result.
 - **EULA:** data sent through this plugin to the LLM is UE Licensed Technology — user is
   responsible re: their LLM provider not training on it.
 - Pointers returned by tools come back as `{"refPath": "..."}` — pass them straight back into
