@@ -73,6 +73,8 @@ namespace
 
 		void Refresh()
 		{
+			for (auto It = CardOffsets.CreateIterator(); It; ++It)
+				if (!It.Key().IsValid()) It.RemoveCurrent();
 			Planets.Reset();
 			Ports.Reset();
 			if (!Controller.IsValid()) return;
@@ -193,22 +195,33 @@ namespace
 				const auto Point = Project(Geo, Body.Actor->GetActorLocation());
 				if (!Point) return;
 				const FVector2D CardSize(bPort ? 154 : 126, 46);
+				const auto TryPlace = [&](FVector2D Offset)
+				{
+					const FVector2D Start = *Point + Offset;
+					const FBox2D Candidate(Start, Start + CardSize);
+					if (!View.IsInsideOrOn(Start) || !View.IsInsideOrOn(Candidate.Max)) return false;
+					if (Used.ContainsByPredicate([&](const FBox2D& Area) { return Area.Intersect(Candidate); })) return false;
+					Used.Add(Candidate.ExpandBy(3));
+					Cards.Add({*Point, Candidate, &Body});
+					return true;
+				};
+				const FVector2D* Previous = CardOffsets.Find(Body.Actor);
+				if (Previous && TryPlace(*Previous)) return;
 				const double Side = bPort ? -1. : 1.;
 				for (double Y : {-60., 60., -116., 116., -172., 172., -228., 228.})
 				{
 					for (double X : {Side, -Side})
 					{
-						const FVector2D Start = *Point + FVector2D(X > 0 ? 42 : -42 - CardSize.X, Y - 23);
-						const FBox2D Candidate(Start, Start + CardSize);
-						if (!View.IsInsideOrOn(Start) || !View.IsInsideOrOn(Candidate.Max)) continue;
-						if (Used.ContainsByPredicate([&](const FBox2D& Area) { return Area.Intersect(Candidate); })) continue;
-						Used.Add(Candidate.ExpandBy(3));
-						Cards.Add({*Point, Candidate, &Body});
+						const FVector2D Offset(X > 0 ? 42 : -42 - CardSize.X, Y - 23);
+						if (!TryPlace(Offset)) continue;
+						CardOffsets.Add(Body.Actor, Offset);
 						return;
 					}
 				}
 			};
-			for (const FMapBody& Port : Ports) AddCard(Port, true);
+			const FMapBody* Here = Ports.FindByPredicate([this](const FMapBody& Port) { return IsHere(Port.Actor.Get()); });
+			if (Here) AddCard(*Here, true);
+			for (const FMapBody& Port : Ports) if (&Port != Here) AddCard(Port, true);
 			for (const FMapBody& Planet : Planets) AddCard(Planet, false);
 			return Cards;
 		}
@@ -272,6 +285,7 @@ namespace
 		TArray<FSlateBrush> Tiles;
 		TArray<FMapBody> Planets;
 		TArray<FMapBody> Ports;
+		mutable TMap<TWeakObjectPtr<AActor>, FVector2D> CardOffsets;
 		TWeakObjectPtr<AActor> Selected;
 		double NextRefresh = 0;
 		bool bPending = false;

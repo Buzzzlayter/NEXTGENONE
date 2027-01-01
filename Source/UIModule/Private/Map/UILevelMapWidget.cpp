@@ -52,7 +52,6 @@ void UUILevelMapWidget::NativeConstruct()
 	if (!MapImage || !World) return;
 
 	WorldPanOffset = FVector::ZeroVector;
-	ZoomAnchorUV = FVector2D::ZeroVector;
 	CurrentBoundsWidth = FMath::Clamp(DefaultMapBoundsWidth, MinMapBoundsWidth, MaxMapBoundsWidth);
 	TargetBoundsWidth = CurrentBoundsWidth;
 
@@ -117,25 +116,14 @@ void UUILevelMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	if (AUIMapCapture* Source = MapSource.Get())
 	{
-		bool bShouldForceCapture = false;
 		if (CurrentBoundsWidth != TargetBoundsWidth)
 		{
-			const float OldWidth = CurrentBoundsWidth;
-			const double LogCurrent = FMath::Loge(FMath::Max(1.0, static_cast<double>(CurrentBoundsWidth)));
-			const double LogTarget = FMath::Loge(FMath::Max(1.0, static_cast<double>(TargetBoundsWidth)));
-			const double LogNext = FMath::FInterpTo(LogCurrent, LogTarget, InDeltaTime, ZoomInterpSpeed);
-			CurrentBoundsWidth = static_cast<float>(FMath::Clamp(FMath::Exp(LogNext), MinMapBoundsWidth, MaxMapBoundsWidth));
-			if (FMath::Abs(CurrentBoundsWidth - TargetBoundsWidth) / FMath::Max(1.f, TargetBoundsWidth) < 0.005f)
-			{
-				CurrentBoundsWidth = TargetBoundsWidth;
-			}
-			WorldPanOffset += UIMapZoom::PanStep(ZoomAnchorUV, Source->GetCameraRightVector(),
-				Source->GetCameraUpVector(), OldWidth, CurrentBoundsWidth);
+			CurrentBoundsWidth = static_cast<float>(UIMapZoom::AdvanceWidth(
+				CurrentBoundsWidth, TargetBoundsWidth, ZoomInterpSpeed, InDeltaTime));
 			Source->SetMapBounds(CurrentBoundsWidth);
-			bShouldForceCapture = true;
 		}
 
-		if (Source->bFollowLocalPlayer && Source->UpdateForPawn(GetOwningPlayerPawn(), WorldPanOffset, bShouldForceCapture))
+		if (Source->bFollowLocalPlayer && Source->UpdateForPawn(GetOwningPlayerPawn(), WorldPanOffset, false))
 		{
 			if (UTextureRenderTarget2D* Texture = Source->GetOrCaptureMap())
 			{
@@ -154,14 +142,15 @@ void UUILevelMapWidget::UpdateMapView()
 	const FVector2D Size = MapImage->GetCachedGeometry().GetLocalSize();
 	if (Size.X <= 0.0 || Size.Y <= 0.0) return;
 
-	const double Aspect = Size.X / Size.Y;
-	const FVector2D VisibleFraction(FMath::Min(Aspect, 1.0), FMath::Min(1.0 / Aspect, 1.0));
-	const FVector2D HalfSize = VisibleFraction * 0.5;
-	const FVector2D CenterUV(0.5, 0.5);
-	const FBox2d NewRegion(CenterUV - HalfSize, CenterUV + HalfSize);
+	const APawn* Pawn = GetOwningPlayerPawn();
+	const bool bFollow = Source->bFollowLocalPlayer && Pawn;
+	const double CaptureWidth = Source->GetCaptureWidth();
+	if (CaptureWidth <= 0.) return;
+	const FVector2D CenterUV = bFollow ? Source->WorldToMapUV(Pawn->GetActorLocation() + WorldPanOffset) : FVector2D(.5);
+	const FBox2d NewRegion = UIMapZoom::VisibleRegion(CenterUV, bFollow ? CurrentBoundsWidth : CaptureWidth, CaptureWidth, Size);
 
 	const uint32 CurrentSerial = Source->GetCaptureSerial();
-	const bool bRegionUnchanged = MapUVRegion.bIsValid && NewRegion.Min.Equals(MapUVRegion.Min) && NewRegion.Max.Equals(MapUVRegion.Max);
+	const bool bRegionUnchanged = MapUVRegion.bIsValid && NewRegion.Min.Equals(MapUVRegion.Min, 1.e-8) && NewRegion.Max.Equals(MapUVRegion.Max, 1.e-8);
 	if (bRegionUnchanged && LastCaptureSerial == CurrentSerial) return;
 
 	LastCaptureSerial = CurrentSerial;
@@ -191,44 +180,28 @@ void UUILevelMapWidget::PanMap(FVector2D ViewDelta)
 	if (!Source || !MapUVRegion.bIsValid || ViewDelta.ContainsNaN()) return;
 
 	const FVector2D UVScale = MapUVRegion.GetSize();
-	const float Width = Source->GetMapBounds();
+	const float Width = Source->GetCaptureWidth();
 	const FVector Right = Source->GetCameraRightVector();
 	const FVector Up = Source->GetCameraUpVector();
 
 	WorldPanOffset += (-Right * (ViewDelta.X * UVScale.X) + Up * (ViewDelta.Y * UVScale.Y)) * Width;
-	if (Source->bFollowLocalPlayer && Source->UpdateForPawn(GetOwningPlayerPawn(), WorldPanOffset, true))
-	{
-		if (UTextureRenderTarget2D* Texture = Source->GetOrCaptureMap())
-		{
-			MapImage->SetBrushResourceObject(Texture);
-		}
-		UpdateMapView();
-	}
 }
 
 void UUILevelMapWidget::ZoomMap(double ZoomDelta)
 {
-	ZoomMapAt(ZoomDelta, FVector2D(0.5, 0.5));
-}
-
-void UUILevelMapWidget::ZoomMapAt(double ZoomDelta, const FVector2D& ViewAnchor)
-{
-	AUIMapCapture* Source = MapSource.Get();
-	if (!Source || !MapUVRegion.bIsValid || !FMath::IsFinite(ZoomDelta) || FMath::IsNearlyZero(ZoomDelta)) return;
+	if (!MapSource.IsValid() || !MapUVRegion.bIsValid || !FMath::IsFinite(ZoomDelta) || FMath::IsNearlyZero(ZoomDelta)) return;
 
 	const float OldTarget = TargetBoundsWidth;
 	const float ScaleFactor = static_cast<float>(FMath::Pow(static_cast<double>(ScrollZoomStep), -ZoomDelta));
 	const float NewTarget = FMath::Clamp(OldTarget * ScaleFactor, MinMapBoundsWidth, MaxMapBoundsWidth);
 	if (FMath::IsNearlyEqual(OldTarget, NewTarget, 1.f)) return;
 
-	ZoomAnchorUV = (ViewAnchor - FVector2D(0.5, 0.5)) * MapUVRegion.GetSize();
 	TargetBoundsWidth = NewTarget;
 }
 
 float UUILevelMapWidget::GetCurrentMapBounds() const
 {
-	const AUIMapCapture* Source = MapSource.Get();
-	return Source ? Source->GetMapBounds() : CurrentBoundsWidth;
+	return CurrentBoundsWidth;
 }
 
 void UUILevelMapWidget::SetMapBounds(float NewWidth)
@@ -255,7 +228,6 @@ void UUILevelMapWidget::ExpandMapBounds(float DeltaWidth)
 
 void UUILevelMapWidget::CenterOnPlayer()
 {
-	ZoomAnchorUV = FVector2D::ZeroVector;
 	WorldPanOffset = FVector::ZeroVector;
 	if (AUIMapCapture* Source = MapSource.Get())
 	{
@@ -278,7 +250,7 @@ FReply UUILevelMapWidget::NativeOnMouseWheel(const FGeometry& Geometry, const FP
 	if (Size.X <= 0.0 || Size.Y <= 0.0 || !FBox2d(FVector2D::ZeroVector, Size).IsInsideOrOn(LocalCursorPosition))
 		return Super::NativeOnMouseWheel(Geometry, Event);
 
-	ZoomMapAt(Event.GetWheelDelta(), LocalCursorPosition / Size);
+	ZoomMap(Event.GetWheelDelta());
 	return FReply::Handled();
 }
 

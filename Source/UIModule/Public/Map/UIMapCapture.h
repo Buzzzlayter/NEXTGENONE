@@ -25,7 +25,9 @@ public:
 	void ExpandMapBounds(float DeltaOrthoWidth);
 
 	UFUNCTION(BlueprintPure, Category = "Map")
-	float GetMapBounds() const;
+	float GetMapBounds() const { return MapBoundsWidth; }
+
+	float GetCaptureWidth() const;
 
 	FVector GetCameraRightVector() const;
 	FVector GetCameraUpVector() const;
@@ -76,15 +78,7 @@ private:
 		bool bValid = false;
 	};
 
-	struct FMapCaptureBufferState
-	{
-		bool bPending = false;
-		uint64 PendingCaptureFrame = 0;
-		FCapturedProjection DisplayedProj;
-		FCapturedProjection PendingProj;
-	};
-
-	FMapCaptureBufferState State;
+	FCapturedProjection DisplayedProj;
 
 	void CaptureNow();
 	float GetEffectiveCaptureDistance() const;
@@ -103,8 +97,6 @@ private:
 
 	FVector LastCaptureFocus = FVector::ZeroVector;
 	FVector LastCaptureUp = FVector::UpVector;
-	FVector ReferenceNorth = FVector::ForwardVector;
-	float LastCapturedBoundsWidth = 0.f;
 	uint32 CaptureSerial = 0;
 	bool bHasCapturedOnce = false;
 };

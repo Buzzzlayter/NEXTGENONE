@@ -78,7 +78,6 @@ protected:
 
 private:
 	void RequestMapPing(const FVector2D& ViewPosition);
-	void ZoomMapAt(double ZoomDelta, const FVector2D& ViewAnchor);
 	void UpdateMapView();
 	void RefreshVisibleMarkers();
 	void MountOrUpdateMarker(UUIMarkerModel* Model, EUIMarkerSurface Surface, bool bPresentationChanged);
@@ -100,7 +99,6 @@ private:
 	TWeakObjectPtr<UUIMarkerObserver> MarkerObserver;
 	FBox2d MapUVRegion{ForceInit};
 	FVector WorldPanOffset = FVector::ZeroVector;
-	FVector2D ZoomAnchorUV = FVector2D::ZeroVector;
 	float CurrentBoundsWidth = 22000.f;
 	float TargetBoundsWidth = 22000.f;
 	uint32 LastCaptureSerial = 0;
