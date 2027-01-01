@@ -40,8 +40,9 @@ namespace
 
 	NGBuildSnap::FHull BuildDefinitionHull(const UNGBuildDefinition& Definition, const FTransform& Transform)
 	{
-		for (const FNGBuildPart& Part : Definition.Parts)
+		if (Definition.Parts.Num() == 1)
 		{
+			const FNGBuildPart& Part = Definition.Parts[0];
 			if (const UStaticMesh* Mesh = Part.ResolveMesh())
 			{
 				return NGBuildSnap::FHull::ForMesh(*Mesh).Transformed(Part.Transform * Transform);
@@ -301,7 +302,16 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 
 	const FQuat Rotation = GetBuildRotation(Up, nullptr, RotationTicks);
 	const FVector Normal = Hit.ImpactNormal;
-	const FVector Center = Hit.ImpactPoint + Normal * (GetSupportDistance(Bounds, Rotation, Normal) + SurfaceClearance + DepthOffset);
+	FVector Center = Hit.ImpactPoint + Normal * (GetSupportDistance(Bounds, Rotation, Normal) + SurfaceClearance + DepthOffset);
+	if (!Structure && Definition.Parts.Num() > 1 && (Normal | Up) > .85)
+	{
+		const FVector Away = FVector::VectorPlaneProject(Hit.ImpactPoint - Pawn.GetActorLocation(), Normal).GetSafeNormal();
+		const double Radius = GetSupportDistance(Bounds, Rotation, Away);
+		if (Radius > BuildReach * .75)
+		{
+			Center += Away * Radius;
+		}
+	}
 	Result.Transform = FTransform(Rotation, Center - Rotation.RotateVector(Bounds.GetCenter()));
 	Result.Target = Structure;
 	Result.SnapPoint = Hit.ImpactPoint;

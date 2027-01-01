@@ -3,6 +3,28 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Gameplay/Building/NGBuildDefinition.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGOverviewSetsTest, "NextGenOne.Building.Sets.Overview",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNGOverviewSetsTest::RunTest(const FString& Parameters)
+{
+	const TMap<FString, int32> Sets{
+		{TEXT("WallBay"), 3}, {TEXT("CornerBay"), 4}, {TEXT("BridgeBay"), 4}, {TEXT("DoorCorner"), 3},
+		{TEXT("Habitat"), 66}, {TEXT("Station"), 101}, {TEXT("Hangar"), 111}, {TEXT("Outpost"), 51}};
+	for (const auto& Entry : Sets)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Gameplay/Building/Sets/DA_Set_%s.DA_Set_%s"), *Entry.Key, *Entry.Key);
+		const auto* Set = LoadObject<UNGBuildDefinition>(nullptr, *Path);
+		if (!TestNotNull(Path, Set)) continue;
+		TestEqual(Entry.Key + TEXT(" part count"), Set->Parts.Num(), Entry.Value);
+		TestTrue(Entry.Key + TEXT(" usable"), Set->IsUsable());
+		const FBox Bounds = Set->GetBounds();
+		TestTrue(Entry.Key + TEXT(" has volume"), Bounds.IsValid && Bounds.GetSize().GetMin() > 0.);
+	}
+	return true;
+}
 
 namespace
 {

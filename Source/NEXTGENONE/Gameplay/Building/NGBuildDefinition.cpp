@@ -8,7 +8,7 @@ UStaticMesh* FNGBuildPart::ResolveMesh() const
 
 bool UNGBuildDefinition::IsUsable() const
 {
-	if (Parts.IsEmpty() || Parts.Num() > 32) return false;
+	if (Parts.IsEmpty() || Parts.Num() > 128) return false;
 	for (const FNGBuildPart& Part : Parts)
 	{
 		if ((!Part.Mesh && Part.StreamedMesh.IsNull()) || Part.Transform.ContainsNaN()
