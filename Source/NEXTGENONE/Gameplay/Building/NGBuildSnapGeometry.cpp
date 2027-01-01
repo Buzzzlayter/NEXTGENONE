@@ -1,12 +1,53 @@
 #include "Gameplay/Building/NGBuildSnapGeometry.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
 #include "CompGeom/ConvexHull3.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
+#include "Engine/World.h"
 #include "PhysicsEngine/BodySetup.h"
 
 namespace NGBuildSnap
 {
+	const TCHAR* LexToString(EHullSource Source)
+	{
+		switch (Source)
+		{
+		case EHullSource::Sockets: return TEXT("Sockets");
+		case EHullSource::SimpleCollision: return TEXT("SimpleCollision");
+		case EHullSource::TriMesh: return TEXT("TriMesh");
+		case EHullSource::BoundingBox: return TEXT("BoundingBox");
+		case EHullSource::Points: return TEXT("Points");
+		default: return TEXT("None");
+		}
+	}
+
+	void DrawDebugHull(const UWorld& World, const FHull& Hull, const FColor& EdgeColor,
+		const FColor& NormalColor, const FString& Label, float Duration, float Thickness)
+	{
+		if (!Hull.Bounds.IsValid) return;
+		for (const FEdge& Edge : Hull.Edges)
+		{
+			DrawDebugLine(&World, Edge.A, Edge.B, EdgeColor, false, Duration, SDPG_Foreground, Thickness);
+		}
+		for (const FVertex& Vertex : Hull.Vertices)
+		{
+			DrawDebugPoint(&World, Vertex.Point, 6.f, EdgeColor, false, Duration, SDPG_Foreground);
+		}
+		const double NormalLen = FMath::Clamp(Hull.Bounds.GetExtent().GetMin() * 0.35, 12., 35.);
+		for (const FFace& Face : Hull.Faces)
+		{
+			DrawDebugDirectionalArrow(&World, Face.Center, Face.Center + Face.Normal * NormalLen,
+				8.f, NormalColor, false, Duration, SDPG_Foreground, Thickness * 0.8f);
+		}
+		if (!Label.IsEmpty())
+		{
+			const FString Info = FString::Printf(TEXT("%s [%s | F:%d E:%d V:%d]"),
+				*Label, LexToString(Hull.Source), Hull.Faces.Num(), Hull.Edges.Num(), Hull.Vertices.Num());
+			DrawDebugString(&World, Hull.Bounds.GetCenter() + FVector(0., 0., Hull.Bounds.GetExtent().Z + 18.),
+				Info, nullptr, EdgeColor, Duration, true, 1.f);
+		}
+	}
 	FHull FHull::FromPoints(TConstArrayView<FVector> Points)
 	{
 		FHull Result;
@@ -53,6 +94,7 @@ namespace NGBuildSnap
 		if (Result.Faces.Num() < 4) return FHull{};
 		for (FVertex& Vertex : Result.Vertices) Vertex.Normal.Normalize();
 		for (FEdge& Edge : Result.Edges) Edge.Normal.Normalize();
+		Result.Source = EHullSource::Points;
 		return Result;
 	}
 
@@ -96,6 +138,10 @@ namespace NGBuildSnap
 		Entry.BodyId = Id;
 		Entry.Sockets = SocketHash;
 		Entry.Shape = FromPoints(Points);
+		if (Entry.Shape.Bounds.IsValid)
+		{
+			Entry.Shape.Source = EHullSource::Sockets;
+		}
 		if (!Entry.Shape.Bounds.IsValid && Body)
 		{
 			Points.Reset();
@@ -104,8 +150,10 @@ namespace NGBuildSnap
 			for (const FKConvexElem& Hull : Body->AggGeom.ConvexElems)
 				for (const FVector& Vertex : Hull.VertexData)
 					Points.Add(Hull.GetTransform().TransformPosition(Vertex));
+			EHullSource BodySource = EHullSource::SimpleCollision;
 			if (Points.IsEmpty())
 			{
+				BodySource = EHullSource::TriMesh;
 				if (!Body->bCreatedPhysicsMeshes) Body->CreatePhysicsMeshes();
 				for (const auto& TriMesh : Body->TriMeshGeometries)
 				{
@@ -118,6 +166,10 @@ namespace NGBuildSnap
 				}
 			}
 			Entry.Shape = FromPoints(Points);
+			if (Entry.Shape.Bounds.IsValid)
+			{
+				Entry.Shape.Source = BodySource;
+			}
 		}
 		if (!Entry.Shape.Bounds.IsValid)
 		{
@@ -127,6 +179,10 @@ namespace NGBuildSnap
 			{
 				AddBox(Points, Box.GetExtent(), FTransform(Box.GetCenter()));
 				Entry.Shape = FromPoints(Points);
+				if (Entry.Shape.Bounds.IsValid)
+				{
+					Entry.Shape.Source = EHullSource::BoundingBox;
+				}
 			}
 		}
 		return Entry.Shape;

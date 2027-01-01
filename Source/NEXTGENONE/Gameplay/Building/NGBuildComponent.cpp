@@ -2,6 +2,7 @@
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildPreferences.h"
 #include "Gameplay/Building/NGBuildPlacement.h"
+#include "Gameplay/Building/NGBuildSurface.h"
 #include "Gameplay/Building/NGBuiltStructure.h"
 #include "Gameplay/Interaction/NGItemPickup.h"
 #include "Gameplay/Character/NextgenoneCharacter.h"
@@ -21,7 +22,17 @@
 #include "Input/PlayerInputSubsystem.h"
 #include "InputMappingContext.h"
 #include "Inventory/NGInventoryManagerComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
+
+namespace
+{
+	TAutoConsoleVariable<float> CVarBuildPreviewInterpSpeed(
+		TEXT("ng.Build.PreviewInterpSpeed"),
+		18.f,
+		TEXT("Visual interpolation speed for building preview ghost (0 = instant)"),
+		ECVF_Default);
+}
 
 UNGBuildComponent::UNGBuildComponent()
 {
@@ -171,24 +182,28 @@ void UNGBuildComponent::CycleRotationStep()
 void UNGBuildComponent::ShiftBlock(int32 Direction)
 {
 	if (!State.bActive || bHolding || !State.Blueprint || Direction == 0) return;
-	const double Height = State.Blueprint->GetBounds().GetSize().Z;
-	const int32 Steps = FMath::Clamp(DepthSteps + (Direction > 0 ? -1 : 1), 0, 9);
-	if (Steps > DepthSteps && Height * (10 - Steps) <= 50.) return;
-	DepthSteps = Steps;
+	const int32 MinStep = NGBuildSurface::IsLargeAssembly(*State.Blueprint) ? 0 : (State.Blueprint->bGenerateSupportLegs ? -5 : -2);
+	const int32 MaxStep = 6;
+	DepthSteps = FMath::Clamp(DepthSteps + (Direction > 0 ? -1 : 1), MinStep, MaxStep);
 	UpdatePreview();
 }
 
 void UNGBuildComponent::CycleCandidate(int32 Direction)
 {
-	if (!State.bActive || bHolding || !bSnap || CandidateCount < 2) return;
+	if (!State.bActive || bHolding || !IsSnappingEnabled() || CandidateCount < 2) return;
 	SnapAnchor.bLocked = false;
 	CandidateIndex = (CandidateIndex + CandidateCount + (Direction < 0 ? -1 : 1)) % CandidateCount;
 	UpdatePreview();
 }
 
+bool UNGBuildComponent::IsSnappingEnabled() const
+{
+	return State.Blueprint ? State.Blueprint->UsesSnap(bSnap) : bSnap;
+}
+
 void UNGBuildComponent::ToggleSnapping()
 {
-	if (!State.bActive || bHolding) return;
+	if (!State.bActive || bHolding || (State.Blueprint && !State.Blueprint->CanToggleSnap())) return;
 	SnapAnchor = {};
 	bSnap = !bSnap;
 	CandidateIndex = 0;
@@ -204,8 +219,8 @@ bool UNGBuildComponent::CaptureView(FNGBuildCommand& Command) const
 	Command.Direction = ViewRotation.Vector();
 	Command.Blueprint = State.Blueprint;
 	Command.RotationTicks = (State.QuarterTurns * 6 + RotationOffset) % 24;
-	Command.Depth = DepthSteps;
-	Command.Candidate = bSnap ? CandidateIndex : MIN_int32;
+	Command.Depth = static_cast<uint8>(FMath::Clamp(DepthSteps + 5, 0, 14));
+	Command.Candidate = IsSnappingEnabled() ? CandidateIndex : MIN_int32;
 	return true;
 }
 
@@ -221,7 +236,7 @@ void UNGBuildComponent::RequestPlace(bool bRepeat)
 	if (!bRepeat) EndPlacement();
 	UpdatePreview();
 	if (!bValidPlacement || !PreviewCommand.Blueprint || PreviewCommand.bRepeat != bRepeat) return;
-	bHolding = bSnap;
+	bHolding = bSnap && State.Blueprint->CanToggleSnap();
 	bPendingPlacement = true;
 	PreviewCommand.Sequence = ++PlacementSequence;
 	ServerSubmit(PreviewCommand);
@@ -259,8 +274,9 @@ void UNGBuildComponent::ServerSubmit_Implementation(const FNGBuildCommand& Comma
 		&& !Command.ExpectedLocation.ContainsNaN() && !Command.ExpectedRotation.ContainsNaN() && Command.ExpectedRotation.IsNormalized()
 		&& FVector::DistSquared(Command.Origin, Pawn->GetPawnViewLocation()) <= FMath::Square(1200.)
 		&& (Command.Candidate == MIN_int32 || (Command.Candidate >= 0 && Command.Candidate < 16))
-		&& Command.Depth <= 9 && Command.RotationTicks < 24
-		&& (!Command.bRepeat || (Previous.IsValid() && Previous.Get() == Command.Anchor && !Command.bDemolish)))
+		&& Command.Depth <= 14 && Command.RotationTicks < 24
+		&& (!Command.bRepeat || (State.Blueprint && State.Blueprint->CanToggleSnap() && Command.Candidate != MIN_int32
+			&& Previous.IsValid() && Previous.Get() == Command.Anchor && !Command.bDemolish)))
 	{
 		TGuardValue<const FNGBuildCommand*> Scope(ExecutingCommand, &Command);
 		static const FGameplayTag DemolishTag = FGameplayTag::RequestGameplayTag(TEXT("Input.Build.Demolish"));
@@ -284,6 +300,8 @@ void UNGBuildComponent::ResetBrush()
 	CandidateTarget.Reset();
 	SnapAnchor = {};
 	CandidateIndex = CandidateCount = DepthSteps = 0;
+	bHasSmoothedPreview = false;
+	bHasLastSnap = false;
 	PreviewCommand = {};
 }
 
@@ -579,7 +597,7 @@ void UNGBuildComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	if (CastChecked<APawn>(GetOwner())->IsLocallyControlled())
 	{
 		if (bDemolishMode) UpdateDemolishPreview();
-		else UpdatePreview();
+		else UpdatePreview(DeltaTime);
 	}
 	else
 	{
@@ -588,7 +606,7 @@ void UNGBuildComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	}
 }
 
-void UNGBuildComponent::UpdatePreview()
+void UNGBuildComponent::UpdatePreview(float DeltaTime)
 {
 	const auto* Blueprint = State.Blueprint.Get();
 	if (PreviewDefinition.Get() != Blueprint || (!Blueprint && PreviewRoot)) ClearPreview();
@@ -616,19 +634,24 @@ void UNGBuildComponent::UpdatePreview()
 	}
 
 	const auto& Pawn = *CastChecked<APawn>(GetOwner());
+	const FTransform LastSnapTransform(PreviewCommand.ExpectedRotation, PreviewCommand.ExpectedLocation);
 	PreviewCommand = {};
 	bValidPlacement = false;
 	if (!CaptureView(PreviewCommand)) return;
 	const FNGBuildView View{PreviewCommand.Origin, PreviewCommand.Direction, SnapAnchor.bLocked ? &SnapAnchor : nullptr};
 	PreviewCommand.bRepeat = bHolding && FastAnchor.IsValid();
 	PreviewCommand.Anchor = FastAnchor.Get();
+	const bool bUseSnap = IsSnappingEnabled();
+	const FTransform* Preferred = (!PreviewCommand.bRepeat && bUseSnap && CandidateIndex == 0 && bHasLastSnap)
+		? &LastSnapTransform : nullptr;
 	auto Placement = PreviewCommand.bRepeat
 		? NGFastBuilding::Find(Pawn, *Blueprint, FastAnchor.Get(), View)
-		: FNGBuildPlacement::Find(Pawn, *Blueprint, PreviewCommand.RotationTicks, PreviewCommand.Candidate, &View, DepthSteps);
-	if (!PreviewCommand.bRepeat && bSnap && CandidateIndex && (CandidateTarget != Placement.Target || CandidateIndex >= Placement.CandidateCount))
+		: FNGBuildPlacement::Find(Pawn, *Blueprint, PreviewCommand.RotationTicks, PreviewCommand.Candidate, &View, PreviewCommand.Depth, Preferred, true);
+	if (!PreviewCommand.bRepeat && bUseSnap && CandidateIndex && (CandidateTarget != Placement.Target || CandidateIndex >= Placement.CandidateCount))
 	{
 		CandidateIndex = PreviewCommand.Candidate = 0;
-		Placement = FNGBuildPlacement::Find(Pawn, *Blueprint, PreviewCommand.RotationTicks, 0, &View, DepthSteps);
+		Preferred = bHasLastSnap ? &LastSnapTransform : nullptr;
+		Placement = FNGBuildPlacement::Find(Pawn, *Blueprint, PreviewCommand.RotationTicks, 0, &View, PreviewCommand.Depth, Preferred, true);
 	}
 	CandidateTarget = Placement.Target;
 	CandidateCount = Placement.CandidateCount;
@@ -644,7 +667,10 @@ void UNGBuildComponent::UpdatePreview()
 		SnapAnchor = {Placement.Target, Placement.SnapPoint, Placement.SnapNormal, Placement.AimPoint, false};
 	}
 	else SnapAnchor = {};
-	if (Placement.bSnapped && !PreviewCommand.bRepeat) PreviewCommand.Candidate = Placement.CandidateIndex;
+	if (!PreviewCommand.bRepeat && bUseSnap && Placement.bSnapped)
+	{
+		PreviewCommand.Candidate = Placement.CandidateIndex;
+	}
 	PreviewCommand.ExpectedLocation = Placement.Transform.GetLocation();
 	PreviewCommand.ExpectedRotation = Placement.Transform.GetRotation();
 	const auto* Parent = PreviewCommand.bRepeat ? FastAnchor.Get() : Placement.Target.Get();
@@ -653,11 +679,64 @@ void UNGBuildComponent::UpdatePreview()
 		? ANGBuiltStructure::PredictSupport(*Blueprint, Placement.Transform, Parent) / MaxLoad : 0.f;
 	bValidPlacement = Stability > 0.f && CanAffordBlueprint(Blueprint);
 	PreviewRoot->SetVisibility(Placement.bHasTarget && (bValidPlacement || InvalidPreviewMaterial), true);
-	if (!Placement.bHasTarget) return;
-	PreviewRoot->SetWorldTransform(Placement.Transform);
+	if (!Placement.bHasTarget)
+	{
+		bHasSmoothedPreview = false;
+		bHasLastSnap = false;
+		for (UStaticMeshComponent* Leg : PreviewLegMeshes) if (Leg) Leg->SetVisibility(false);
+		return;
+	}
+	if (Placement.bSnapped && Placement.bCanPlace)
+	{
+		bHasLastSnap = true;
+	}
+	else if (!Placement.bSnapped)
+	{
+		bHasLastSnap = false;
+	}
+
+	const float InterpSpeed = CVarBuildPreviewInterpSpeed.GetValueOnGameThread();
+	SmoothedPreviewTransform = Placement.PreviewPose(SmoothedPreviewTransform, bHasSmoothedPreview, InterpSpeed, DeltaTime);
+	bHasSmoothedPreview = true;
+	PreviewRoot->SetWorldTransform(SmoothedPreviewTransform);
 	UMaterialInterface* Material = bValidPlacement ? ValidPreviewMaterial.Get() : InvalidPreviewMaterial.Get();
 	for (UStaticMeshComponent* Mesh : PreviewMeshes)
 		if (Mesh->GetOverlayMaterial() != Material) Mesh->SetOverlayMaterial(Material);
+
+	// Update live Subnautica support leg preview
+	int32 ActiveLegs = 0;
+	if (Blueprint->bGenerateSupportLegs && GetWorld())
+	{
+		if (UStaticMesh* LegMesh = Blueprint->SupportLegMesh.LoadSynchronous())
+		{
+			const FBox LegBox = LegMesh->GetBoundingBox();
+			TArray<FNGSupportLeg> Legs;
+			FNGBuildPlacement::ComputeSupportLegs(*GetWorld(), *Blueprint, SmoothedPreviewTransform, nullptr, Legs);
+			ActiveLegs = Legs.Num();
+			for (int32 i = 0; i < ActiveLegs; ++i)
+			{
+				if (i >= PreviewLegMeshes.Num())
+				{
+					auto* LegComp = NewObject<UStaticMeshComponent>(GetOwner());
+					LegComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					LegComp->SetGenerateOverlapEvents(false);
+					LegComp->SetCastShadow(false);
+					LegComp->SetCanEverAffectNavigation(false);
+					LegComp->RegisterComponent();
+					PreviewLegMeshes.Add(LegComp);
+				}
+				UStaticMeshComponent* LegComp = PreviewLegMeshes[i];
+				if (LegComp->GetStaticMesh() != LegMesh) LegComp->SetStaticMesh(LegMesh);
+				LegComp->SetWorldTransform(Legs[i].GetMeshTransform(LegBox));
+				LegComp->SetVisibility(true);
+				if (LegComp->GetOverlayMaterial() != Material) LegComp->SetOverlayMaterial(Material);
+			}
+		}
+	}
+	for (int32 i = ActiveLegs; i < PreviewLegMeshes.Num(); ++i)
+	{
+		if (PreviewLegMeshes[i]) PreviewLegMeshes[i]->SetVisibility(false);
+	}
 }
 
 void UNGBuildComponent::ClearPreview()
@@ -665,6 +744,8 @@ void UNGBuildComponent::ClearPreview()
 	ResetBrush();
 	for (UStaticMeshComponent* Mesh : PreviewMeshes) Mesh->DestroyComponent();
 	PreviewMeshes.Reset();
+	for (UStaticMeshComponent* Mesh : PreviewLegMeshes) Mesh->DestroyComponent();
+	PreviewLegMeshes.Reset();
 	if (PreviewRoot) PreviewRoot->DestroyComponent();
 	PreviewRoot = nullptr;
 	PreviewDefinition.Reset();

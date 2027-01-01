@@ -3,9 +3,20 @@
 #include "CoreMinimal.h"
 
 class UStaticMesh;
+class UWorld;
 
 namespace NGBuildSnap
 {
+	enum class EHullSource : uint8
+	{
+		None,
+		Sockets,
+		SimpleCollision,
+		TriMesh,
+		BoundingBox,
+		Points
+	};
+
 	struct FVertex
 	{
 		FVector Point;
@@ -32,12 +43,17 @@ namespace NGBuildSnap
 		TArray<FEdge> Edges;
 		TArray<FFace> Faces;
 		FBox Bounds = FBox(ForceInit);
+		EHullSource Source = EHullSource::None;
 
 		static FHull FromPoints(TConstArrayView<FVector> Points);
 		static const FHull& ForMesh(const UStaticMesh& Mesh);
 		FHull Transformed(const FTransform& Transform) const;
 		double Support(const FVector& Direction) const;
 	};
+
+	NEXTGENONE_API const TCHAR* LexToString(EHullSource Source);
+	NEXTGENONE_API void DrawDebugHull(const UWorld& World, const FHull& Hull, const FColor& EdgeColor,
+		const FColor& NormalColor, const FString& Label = FString(), float Duration = 0.f, float Thickness = 1.5f);
 
 	struct FCandidate
 	{
