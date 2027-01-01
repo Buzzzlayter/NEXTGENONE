@@ -21,7 +21,9 @@ public class NextGenOneTestsEditor : ModuleRules
 				"GameplayFoundation",
 				"EnhancedInput",
 				"UIModule",
-				"NEXTGENONE"
+				"NEXTGENONE",
+				"PCG",
+				"Json"
 			});
 	}
 }
