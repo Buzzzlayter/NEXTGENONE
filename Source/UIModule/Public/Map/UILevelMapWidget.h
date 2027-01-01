@@ -36,7 +36,7 @@ public:
 	void CenterOnPlayer();
 
 	UFUNCTION(BlueprintPure, Category = "Map")
-	float GetCurrentMapBounds() const { return CurrentBoundsWidth; }
+	float GetCurrentMapBounds() const;
 
 	FORCEINLINE const FBox2d& GetVisibleMapUV() const { return MapUVRegion; }
 	FORCEINLINE const AUIMapCapture* GetMapSource() const { return MapSource.Get(); }
@@ -100,6 +100,7 @@ private:
 	TWeakObjectPtr<UUIMarkerObserver> MarkerObserver;
 	FBox2d MapUVRegion{ForceInit};
 	FVector WorldPanOffset = FVector::ZeroVector;
+	FVector2D ZoomAnchorUV = FVector2D::ZeroVector;
 	float CurrentBoundsWidth = 22000.f;
 	float TargetBoundsWidth = 22000.f;
 	uint32 LastCaptureSerial = 0;
