@@ -2,6 +2,7 @@
 
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
 #include "Gameplay/Space/NGCelestialBody.h"
 #include "Gameplay/Space/NGPlayableAsteroid.h"
 #include "Gameplay/Space/NGSolarMapSettings.h"
@@ -37,6 +38,11 @@ namespace
 		FBox2D Bounds;
 		const FMapBody* Body;
 	};
+
+	FBox2D PlayerMarkerBounds(const FVector2D& Point)
+	{
+		return FBox2D(Point - FVector2D(24), Point + FVector2D(24, 42));
+	}
 
 	class SNGSolarChart final : public SLeafWidget
 	{
@@ -170,9 +176,7 @@ namespace
 			Used.Emplace(Control(Size, 3).Min, Control(Size, 0).Max);
 			if (bMenu) Used.Add(Menu(Size));
 			const auto Player = Project(Geo, Pawn->GetActorLocation());
-			if (Player) Used.Emplace(*Player - FVector2D(24), *Player + FVector2D(24, 42));
-			TArray<FMarkerCard> Left;
-			TArray<FMarkerCard> Right;
+			if (Player) Used.Add(PlayerMarkerBounds(*Player));
 			for (const auto* Group : {&Planets, &Ports})
 			{
 				for (const FMapBody& Body : *Group)
@@ -181,40 +185,15 @@ namespace
 					const auto Point = Project(Geo, Body.Actor->GetActorLocation());
 					if (!Point) continue;
 					Used.Emplace(*Point - FVector2D(18), *Point + FVector2D(18));
-					if (Player && Map->GetCurrentMapBounds() >= 20000000 && FVector2D::Distance(*Player, *Point) < 112)
-					{
-						auto& Column = Group == &Ports || Point->X < Player->X ? Left : Right;
-						Column.Add({*Point, FBox2D(ForceInit), &Body});
-					}
 				}
 			}
-			const auto PlaceColumn = [&](TArray<FMarkerCard>& Column, double Offset)
-			{
-				if (!Player || Column.IsEmpty()) return;
-				Column.Sort([](const FMarkerCard& A, const FMarkerCard& B) { return A.Anchor.Y < B.Anchor.Y; });
-				double Y = Player->Y - Column.Num() * 29.0;
-				for (FMarkerCard& Card : Column)
-				{
-					const FVector2D Start(Player->X + Offset, Y);
-					Y += 58;
-					const FBox2D Rect(Start, Start + FVector2D(154, 46));
-					if (!View.IsInsideOrOn(Start) || !View.IsInsideOrOn(Rect.Max)) continue;
-					if (Used.ContainsByPredicate([&](const FBox2D& Area) { return Area.Intersect(Rect); })) continue;
-					Card.Bounds = Rect;
-					Cards.Add(Card);
-					Used.Add(Rect.ExpandBy(3));
-				}
-			};
-			PlaceColumn(Left, -290);
-			PlaceColumn(Right, 136);
 			const auto AddCard = [&](const FMapBody& Body, bool bPort)
 			{
 				if (!Body.Actor.IsValid()) return;
-				if (Cards.ContainsByPredicate([&](const FMarkerCard& Card) { return Card.Body == &Body; })) return;
 				const auto Point = Project(Geo, Body.Actor->GetActorLocation());
 				if (!Point) return;
 				const FVector2D CardSize(bPort ? 154 : 126, 46);
-				const double Side = Point->X < Size.X * 0.5 ? -1 : 1;
+				const double Side = bPort ? -1. : 1.;
 				for (double Y : {-60., 60., -116., 116., -172., 172., -228., 228.})
 				{
 					for (double X : {Side, -Side})
@@ -335,11 +314,12 @@ namespace
 			Label(Left + FVector2D(42, 18), Detail, 9, Accent);
 		};
 		const auto Player = Project(Geo, Pawn->GetActorLocation());
-		if (bMenu && Player && Selected.IsValid())
+		if (bMenu && Player && Selected.IsValid() && !IsHere(Selected.Get()))
 		{
 			if (const auto Target = Project(Geo, Selected->GetActorLocation()))
 				Line({*Player, *Target}, Gold, 1.5f);
 		}
+		const FBox2D PlayerArea = Player ? PlayerMarkerBounds(*Player) : FBox2D(ForceInit);
 		const auto Cards = LayoutCards(Geo);
 		for (const FMarkerCard& Card : Cards)
 		{
@@ -347,7 +327,9 @@ namespace
 			const bool bPort = Body.Actor->IsA<ANGPlayableAsteroid>();
 			const FLinearColor Accent = bPort ? (IsHere(Body.Actor.Get()) ? Cyan : Gold) : Blue;
 			const FVector2D End(Card.Anchor.X < Card.Bounds.Min.X ? Card.Bounds.Min.X : Card.Bounds.Max.X, Card.Bounds.GetCenter().Y);
-			Line({Card.Anchor, End}, Accent, 1.f);
+			if (Player && PlayerArea.IsInsideOrOn(Card.Anchor)) continue;
+			if (!Player || !FMath::LineBoxIntersection2D(PlayerArea, Card.Anchor, End))
+				Line({Card.Anchor, End}, Accent, 1.f);
 			Box(Card.Anchor - FVector2D(5), FVector2D(10), Night);
 			Box(Card.Anchor - FVector2D(3), FVector2D(6), Accent);
 		}
