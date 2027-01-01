@@ -544,12 +544,15 @@ void UNGBuildBlockPickerWidget::RebuildQuickActions()
 		if (auto* Comp = Building.Get()) Comp->Execute(ENGBuildAction::Undo);
 	}));
 
-	AddQuickButton(LOCTEXT("DemolishBtn", "Demolish"), FSimpleDelegate::CreateWeakLambda(this, [this]()
+	const FText DemolishLabel = Source->IsDemolishMode()
+		? LOCTEXT("DemolishModeOffBtn", "Build Mode")
+		: LOCTEXT("DemolishModeOnBtn", "Demolish Mode");
+	AddQuickButton(DemolishLabel, FSimpleDelegate::CreateWeakLambda(this, [this]()
 	{
 		if (auto* Comp = Building.Get())
 		{
+			Comp->ToggleDemolishMode();
 			ClosePicker();
-			Comp->RequestDemolish();
 		}
 	}));
 }
@@ -614,6 +617,7 @@ void UNGBuildBlockPickerWidget::SelectBlock(const UNGBuildDefinition* Definition
 {
 	if (auto* Source = Building.Get(); Source && Definition)
 	{
+		Source->SetDemolishMode(false);
 		Source->ChooseBlueprint(Definition);
 	}
 	ClosePicker();

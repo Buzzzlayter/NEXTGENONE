@@ -29,6 +29,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ALS|Camera")
 	float GetCameraBehaviorParam(FName CurveName) const;
 
+	void AddCameraZoomInput(float WheelDelta);
+	void ResetCameraZoom();
+	float GetTargetCameraZoomOffset() const { return TargetCameraZoomOffset; }
+	float GetCurrentCameraZoomOffset() const { return CurrentCameraZoomOffset; }
+
 	/** Implemented debug logic in BP */
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category = "ALS|Camera")
 	void DrawDebugTargets(FVector PivotTargetLocation);
@@ -84,8 +89,25 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "ALS|Camera|Aim", meta = (ToolTip = "Optional camera-local offset in centimeters sampled over normalized zoom progress. X is forward, Y is toward the active shoulder, Z is up."))
 	TObjectPtr<UCurveVector> AimZoomOffsetCurve;
 
+	UPROPERTY(EditDefaultsOnly, Category = "ALS|Camera|Zoom", meta = (ClampMin = "1", Units = "cm", DisplayPriority = "1"))
+	float CameraZoomStep = 80.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "ALS|Camera|Zoom", meta = (ClampMax = "0", Units = "cm", DisplayPriority = "2"))
+	float CameraZoomMinOffset = -200.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "ALS|Camera|Zoom", meta = (ClampMin = "0", Units = "cm", DisplayPriority = "3"))
+	float CameraZoomMaxOffset = 140.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "ALS|Camera|Zoom", meta = (ClampMin = "0.1", DisplayPriority = "4"))
+	float CameraZoomInterpSpeed = 12.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "ALS|Camera|Zoom", meta = (ClampMin = "10", Units = "cm", DisplayPriority = "5"))
+	float CameraZoomMinPivotDistance = 75.f;
+
 private:
 	float AimZoomProgress = 0.f;
+	float TargetCameraZoomOffset = 0.f;
+	float CurrentCameraZoomOffset = 0.f;
 
 	UPROPERTY()
 	TObjectPtr<UALSDebugComponent> ALSDebugComponent = nullptr;

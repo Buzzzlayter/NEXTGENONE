@@ -207,7 +207,13 @@ bool UNGBuildComponent::CaptureView(FNGBuildCommand& Command) const
 
 void UNGBuildComponent::RequestPlace(bool bRepeat)
 {
-	if (!State.bActive || !State.Blueprint || (bRepeat && (!bHolding || bPendingPlacement))) return;
+	if (!State.bActive) return;
+	if (bDemolishMode)
+	{
+		if (!bRepeat) RequestDemolish();
+		return;
+	}
+	if (!State.Blueprint || (bRepeat && (!bHolding || bPendingPlacement))) return;
 	if (!bRepeat) EndPlacement();
 	UpdatePreview();
 	if (!bValidPlacement || !PreviewCommand.Blueprint || PreviewCommand.bRepeat != bRepeat) return;
@@ -458,12 +464,68 @@ void UNGBuildComponent::PublishState()
 	OnRep_State();
 }
 
+void UNGBuildComponent::SetDemolishMode(bool bEnabled)
+{
+	const bool bNewMode = State.bActive && bEnabled;
+	if (bDemolishMode == bNewMode) return;
+	bDemolishMode = bNewMode;
+	EndPlacement();
+	if (bDemolishMode)
+	{
+		ClearPreview();
+		UpdateDemolishPreview();
+	}
+	else
+	{
+		ClearDemolishTarget();
+		if (State.bActive && CastChecked<APawn>(GetOwner())->IsLocallyControlled()) UpdatePreview();
+	}
+	OnBuildStateChanged.Broadcast();
+}
+
+void UNGBuildComponent::ToggleDemolishMode()
+{
+	if (!State.bActive) return;
+	SetDemolishMode(!bDemolishMode);
+}
+
+void UNGBuildComponent::ClearDemolishTarget()
+{
+	if (auto* Prev = DemolishTarget.Get())
+	{
+		Prev->SetDemolishHighlight(false, nullptr);
+	}
+	DemolishTarget.Reset();
+}
+
+void UNGBuildComponent::UpdateDemolishPreview()
+{
+	const auto& Pawn = *CastChecked<APawn>(GetOwner());
+	FHitResult Hit;
+	ANGBuiltStructure* NextTarget = nullptr;
+	if (State.bActive && bDemolishMode && FNGBuildPlacement::TraceView(Pawn, Hit))
+	{
+		NextTarget = Cast<ANGBuiltStructure>(Hit.GetActor());
+	}
+	if (DemolishTarget.Get() != NextTarget)
+	{
+		ClearDemolishTarget();
+		DemolishTarget = NextTarget;
+		if (NextTarget)
+		{
+			NextTarget->SetDemolishHighlight(true, InvalidPreviewMaterial.Get());
+		}
+	}
+}
+
 void UNGBuildComponent::OnRep_State()
 {
 	const bool bLocal = CastChecked<APawn>(GetOwner())->IsLocallyControlled();
 	SetComponentTickEnabled(State.bActive && (bLocal || GetOwner()->HasAuthority()));
 	if (!State.bActive || !bLocal)
 	{
+		bDemolishMode = false;
+		ClearDemolishTarget();
 		ClearPreview();
 		RotationOffset = 0;
 	}
@@ -489,8 +551,16 @@ void UNGBuildComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 {
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
 	if (GetOwner()->HasAuthority() && State.bActive && !CanKeepMode()) { ResetMode(); return; }
-	if (CastChecked<APawn>(GetOwner())->IsLocallyControlled()) UpdatePreview();
-	else ClearPreview();
+	if (CastChecked<APawn>(GetOwner())->IsLocallyControlled())
+	{
+		if (bDemolishMode) UpdateDemolishPreview();
+		else UpdatePreview();
+	}
+	else
+	{
+		ClearDemolishTarget();
+		ClearPreview();
+	}
 }
 
 void UNGBuildComponent::UpdatePreview()

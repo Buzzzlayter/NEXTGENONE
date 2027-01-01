@@ -2,6 +2,7 @@
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildPlacement.h"
 #include "Gameplay/Interaction/NGItemPickup.h"
+#include "Gameplay/Space/NGPlanetNavComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerState.h"
@@ -34,6 +35,18 @@ float ANGBuiltStructure::GetHealthPercent() const
 	return FMath::Clamp(Health / GetMaxHealth(), 0.f, 1.f);
 }
 
+void ANGBuiltStructure::SetDemolishHighlight(bool bEnabled, UMaterialInterface* OverlayMaterial)
+{
+	UMaterialInterface* Desired = bEnabled ? OverlayMaterial : nullptr;
+	for (UStaticMeshComponent* Mesh : Meshes)
+	{
+		if (IsValid(Mesh) && Mesh->GetOverlayMaterial() != Desired)
+		{
+			Mesh->SetOverlayMaterial(Desired);
+		}
+	}
+}
+
 bool ANGBuiltStructure::WasBuiltBy(const APlayerState* Builder) const
 {
 	return Builder && BuilderState.Get() == Builder;
@@ -43,6 +56,41 @@ void ANGBuiltStructure::BeginPlay()
 {
 	Super::BeginPlay();
 	RebuildMeshes();
+}
+
+void ANGBuiltStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	UpdatePlanetNavObstacle(false);
+	Super::EndPlay(EndPlayReason);
+}
+
+void ANGBuiltStructure::UpdatePlanetNavObstacle(bool bRegister)
+{
+	UWorld* World = GetWorld();
+	auto* Subsystem = World ? World->GetSubsystem<UNGPlanetNavSubsystem>() : nullptr;
+	if (bRegisteredNavObstacle)
+	{
+		if (UNGPlanetNavComponent* OldNav = Subsystem ? Subsystem->FindNavForLocation(NavObstacleCenter) : nullptr)
+		{
+			OldNav->MarkObstacleSphere(NavObstacleCenter, NavObstacleRadius, false);
+		}
+		bRegisteredNavObstacle = false;
+	}
+	if (!bRegister || !HasAuthority() || !Definition || !Subsystem) return;
+
+	const FBox LocalBounds = Definition->GetBounds();
+	if (!LocalBounds.IsValid) return;
+	const FVector WorldCenter = GetActorTransform().TransformPosition(LocalBounds.GetCenter());
+	const float WorldRadius = static_cast<float>(LocalBounds.GetExtent().Size() * GetActorScale3D().GetAbsMax());
+	if (WorldRadius <= 10.f) return;
+
+	if (UNGPlanetNavComponent* Nav = Subsystem->FindNavForLocation(WorldCenter))
+	{
+		Nav->MarkObstacleSphere(WorldCenter, WorldRadius, true);
+		NavObstacleCenter = WorldCenter;
+		NavObstacleRadius = WorldRadius;
+		bRegisteredNavObstacle = true;
+	}
 }
 
 void ANGBuiltStructure::RebuildMeshes()
@@ -64,6 +112,7 @@ void ANGBuiltStructure::RebuildMeshes()
 		Mesh->RegisterComponent();
 		Meshes.Add(Mesh);
 	}
+	UpdatePlanetNavObstacle(true);
 }
 
 void ANGBuiltStructure::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

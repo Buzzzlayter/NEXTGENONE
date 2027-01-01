@@ -9,6 +9,7 @@
 #include "NGGameUserSettings.h"
 #include "AbilitySystem/NGAbilitySystem.h"
 #include "Character/ALSBaseCharacter.h"
+#include "Character/ALSPlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -216,6 +217,21 @@ void UNGCharacterInputComponent::HandleNativeInput_Implementation(FGameplayTag T
 		if (ALS) { ALS->ForwardMovementAction(Move.Y); ALS->RightMovementAction(Move.X); }
 		return;
 	}
+	if (Tag == TAG_InputCameraZoom)
+	{
+		if (Phase == ETriggerEvent::Triggered && Value.GetValueType() == EInputActionValueType::Axis1D)
+		{
+			if (const auto* Character = Cast<ANextgenoneCharacter>(Pawn); Character && Character->Building && Character->Building->IsBuilding()) return;
+			if (const auto* PC = Cast<APlayerController>(Pawn->GetController()))
+			{
+				if (auto* CameraManager = Cast<AALSPlayerCameraManager>(PC->PlayerCameraManager))
+				{
+					CameraManager->AddCameraZoomInput(Value.Get<float>());
+				}
+			}
+		}
+		return;
+	}
 	if ((Tag == TAG_InputLookMouse || Tag == TAG_InputLookStick) && Phase == ETriggerEvent::Triggered)
 	{
 		if (Value.GetValueType() != EInputActionValueType::Axis2D) return;
@@ -259,7 +275,7 @@ void UNGCharacterInputComponent::DispatchAbilityPress(UNGAbilitySystemComponent&
 		if (Tag == BuildDemolish)
 		{
 			if (ActivatedNativeActions.Contains(BuildModifier)) ASC.TryActivateAbilityByInputTag(BuildUndo);
-			else Character->Building->RequestDemolish();
+			else Character->Building->ToggleDemolishMode();
 			return;
 		}
 		if (Tag == BuildNextBlueprint && ActivatedNativeActions.Contains(BuildModifier))
@@ -288,6 +304,11 @@ void UNGCharacterInputComponent::StartBuildPlacement()
 {
 	const auto* Character = Cast<ANextgenoneCharacter>(GetOwner());
 	if (!Character || !Character->Building->IsBuilding() || !CanProcessInput()) return;
+	if (Character->Building->IsDemolishMode())
+	{
+		Character->Building->RequestDemolish();
+		return;
+	}
 	Character->Building->RequestPlace();
 	GetWorld()->GetTimerManager().SetTimer(BuildRepeatTimer, this, &ThisClass::RepeatBuildPlacement, .15f, true, .35f);
 }

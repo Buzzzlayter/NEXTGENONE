@@ -40,7 +40,11 @@ void AALSPlayerCameraManager::OnPossess(AALSBaseCharacter* NewCharacter)
 {
 	// Set "Controlled Pawn" when Player Controller Possesses new character. (called from Player Controller)
 	check(NewCharacter);
-	if (ControlledCharacter != NewCharacter) AimZoomProgress = 0.f;
+	if (ControlledCharacter != NewCharacter)
+	{
+		AimZoomProgress = 0.f;
+		ResetCameraZoom();
+	}
 	ControlledCharacter = NewCharacter;
 
 	// Update references in the Camera Behavior AnimBP.
@@ -75,6 +79,27 @@ float AALSPlayerCameraManager::GetCameraBehaviorParam(FName CurveName) const
 	return 0.0f;
 }
 
+void AALSPlayerCameraManager::AddCameraZoomInput(float WheelDelta)
+{
+	if (!ControlledCharacter || !FMath::IsFinite(WheelDelta) || FMath::IsNearlyZero(WheelDelta))
+	{
+		return;
+	}
+	if (ControlledCharacter->GetViewMode() == EALSViewMode::FirstPerson || ControlledCharacter->IsAimCameraActive())
+	{
+		return;
+	}
+	const float MinZoomOffset = FMath::Min(CameraZoomMinOffset, CameraZoomMaxOffset);
+	const float MaxZoomOffset = FMath::Max(CameraZoomMinOffset, CameraZoomMaxOffset);
+	TargetCameraZoomOffset = FMath::Clamp(TargetCameraZoomOffset + WheelDelta * CameraZoomStep, MinZoomOffset, MaxZoomOffset);
+}
+
+void AALSPlayerCameraManager::ResetCameraZoom()
+{
+	TargetCameraZoomOffset = 0.f;
+	CurrentCameraZoomOffset = 0.f;
+}
+
 void AALSPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime)
 {
 	// Partially taken from base class
@@ -101,6 +126,7 @@ void AALSPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, floa
 		else
 		{
 			AimZoomProgress = 0.f;
+			ResetCameraZoom();
 			OutVT.Target->CalcCamera(DeltaTime, OutVT.POV);
 		}
 	}
@@ -178,12 +204,23 @@ bool AALSPlayerCameraManager::CustomCameraBehavior(float DeltaTime, FVector& Loc
 		UKismetMathLibrary::GetUpVector(SmoothedPivotTarget.Rotator()) * GetCameraBehaviorParam(
 			NAME_PivotOffset_Z);
 
+	const float MinZoomOffset = FMath::Min(CameraZoomMinOffset, CameraZoomMaxOffset);
+	const float MaxZoomOffset = FMath::Max(CameraZoomMinOffset, CameraZoomMaxOffset);
+	TargetCameraZoomOffset = FMath::Clamp(TargetCameraZoomOffset, MinZoomOffset, MaxZoomOffset);
+	CurrentCameraZoomOffset = FMath::FInterpTo(CurrentCameraZoomOffset, TargetCameraZoomOffset, DeltaTime, FMath::Max(CameraZoomInterpSpeed, 0.1f));
+	const float BaseCameraOffsetX = GetCameraBehaviorParam(NAME_CameraOffset_X);
+	const float AimBlend = 1.f - FMath::SmoothStep(0.f, 1.f, AimZoomProgress);
+	const float AppliedManualZoom = CurrentCameraZoomOffset * AimBlend;
+	const float MaxForwardZoom = BaseCameraOffsetX < 0.f
+		? FMath::Max(0.f, -BaseCameraOffsetX - CameraZoomMinPivotDistance)
+		: MaxZoomOffset;
+	const float ClampedManualZoom = FMath::Clamp(AppliedManualZoom, MinZoomOffset, FMath::Min(MaxZoomOffset, MaxForwardZoom));
+
 	// Step 5: Calculate Target Camera Location. Get the Pivot location and apply camera relative offsets.
 	TargetCameraLocation = UKismetMathLibrary::VLerp(
 		PivotLocation +
 		TargetCameraRotation.RotateVector(AimZoomOffset) +
-		UKismetMathLibrary::GetForwardVector(TargetCameraRotation) * GetCameraBehaviorParam(
-			NAME_CameraOffset_X) +
+		UKismetMathLibrary::GetForwardVector(TargetCameraRotation) * (BaseCameraOffsetX + ClampedManualZoom) +
 		UKismetMathLibrary::GetRightVector(TargetCameraRotation) * GetCameraBehaviorParam(NAME_CameraOffset_Y)
 		+
 		UKismetMathLibrary::GetUpVector(TargetCameraRotation) * GetCameraBehaviorParam(NAME_CameraOffset_Z),

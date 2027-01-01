@@ -50,6 +50,7 @@ private:
 	TArray<FUIInputHintEntry> CustomBuildHints;
 	TSubclassOf<UUIKeyHintWidget> HintWidgetClass;
 	bool bHintsInitialized = false;
+	bool bLastDemolishMode = false;
 	FIntVector4 LastBrush = FIntVector4(-1, -1, -1, -1);
 	FIntPoint LastSnap = FIntPoint(-1, -1);
 };

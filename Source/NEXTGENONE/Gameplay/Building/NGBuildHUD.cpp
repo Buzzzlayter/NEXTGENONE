@@ -18,6 +18,7 @@
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildIconRenderer.h"
 #include "Gameplay/Building/NGBuildTags.h"
+#include "Gameplay/Building/NGBuiltStructure.h"
 #include "Gameplay/Character/NextgenoneCharacter.h"
 #include "Gameplay/Input/NGCharacterInputComponent.h"
 #include "HFSMState.h"
@@ -102,6 +103,14 @@ void UNGBuildPanel::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	const auto* Pawn = Cast<ANextgenoneCharacter>(GetOwningPlayerPawn());
 	if (!Pawn || !Pawn->Building) return;
 
+	const auto* Builder = Pawn->Building.Get();
+	const bool bDemolish = Builder->IsDemolishMode();
+	if (bLastDemolishMode != bDemolish)
+	{
+		bLastDemolishMode = bDemolish;
+		bHintsInitialized = false;
+	}
+
 	if (!bHintsInitialized)
 	{
 		bHintsInitialized = true;
@@ -134,33 +143,90 @@ void UNGBuildPanel::NativeTick(const FGeometry& Geometry, float DeltaTime)
 				};
 
 				TArray<FUIInputHintEntry> Defaults;
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Place"), LOCTEXT("HintPlace", "Place")));
+				if (bDemolish)
 				{
-					FUIInputHintEntry PickerEntry;
-					PickerEntry.Action = FindAction(TEXT("Input.Build.Catalog"));
-					PickerEntry.KeyboardFallbackKey = EKeys::RightMouseButton;
-					PickerEntry.GamepadFallbackKey = EKeys::Gamepad_DPad_Up;
-					PickerEntry.Label = LOCTEXT("HintBlocks", "Blocks");
-					PickerEntry.bHideIfUnbound = true;
-					Defaults.Add(PickerEntry);
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Place"), LOCTEXT("HintDemolishConfirm", "Dismantle")));
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Demolish"), LOCTEXT("HintBackToBuild", "Build Mode")));
+					{
+						FUIInputHintEntry PickerEntry;
+						PickerEntry.Action = FindAction(TEXT("Input.Build.Catalog"));
+						PickerEntry.KeyboardFallbackKey = EKeys::RightMouseButton;
+						PickerEntry.GamepadFallbackKey = EKeys::Gamepad_DPad_Up;
+						PickerEntry.Label = LOCTEXT("HintBlocks", "Blocks");
+						PickerEntry.bHideIfUnbound = true;
+						Defaults.Add(PickerEntry);
+					}
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Undo"), LOCTEXT("HintUndo", "Undo"), Modifier));
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Close"), LOCTEXT("HintExit", "Exit")));
 				}
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Wheel"), LOCTEXT("HintRotateWheel", "Rotate")));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Clockwise"), LOCTEXT("HintRotatePad", "Rotate"), nullptr, TEXT("Input.Build.Reverse")));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Rotate"), LOCTEXT("HintRotate90", "90°")));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Step"), LOCTEXT("HintStep", "Step")));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Raise"), LOCTEXT("HintHeight", "Height"), nullptr, TEXT("Input.Build.Lower")));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.PreviousCandidate"), LOCTEXT("HintTarget", "Target"), nullptr, TEXT("Input.Build.NextCandidate")));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Camera"), LOCTEXT("HintCamera", "Camera")));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.NextBlueprint"), LOCTEXT("HintNext", "Next")));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Demolish"), LOCTEXT("HintDemolish", "Demolish")));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Undo"), LOCTEXT("HintUndo", "Undo"), Modifier));
-				Defaults.Add(MakeEntry(TEXT("Input.Build.Close"), LOCTEXT("HintExit", "Exit")));
+				else
+				{
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Place"), LOCTEXT("HintPlace", "Place")));
+					{
+						FUIInputHintEntry PickerEntry;
+						PickerEntry.Action = FindAction(TEXT("Input.Build.Catalog"));
+						PickerEntry.KeyboardFallbackKey = EKeys::RightMouseButton;
+						PickerEntry.GamepadFallbackKey = EKeys::Gamepad_DPad_Up;
+						PickerEntry.Label = LOCTEXT("HintBlocks", "Blocks");
+						PickerEntry.bHideIfUnbound = true;
+						Defaults.Add(PickerEntry);
+					}
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Demolish"), LOCTEXT("HintDemolish", "Demolish")));
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Wheel"), LOCTEXT("HintRotateWheel", "Rotate")));
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Rotate"), LOCTEXT("HintRotate90", "90°")));
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Raise"), LOCTEXT("HintHeight", "Height"), nullptr, TEXT("Input.Build.Lower")));
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Undo"), LOCTEXT("HintUndo", "Undo"), Modifier));
+					Defaults.Add(MakeEntry(TEXT("Input.Build.Close"), LOCTEXT("HintExit", "Exit")));
+				}
 				ControlsHints->SetHints(Defaults);
 			}
 		}
 	}
 
-	const auto* Builder = Pawn->Building.Get();
+	if (bDemolish)
+	{
+		const ANGBuiltStructure* Target = Builder->GetDemolishTarget();
+		const UNGBuildDefinition* TargetDef = Target ? Target->GetDefinition() : nullptr;
+		if (LastDefinition.Get() != TargetDef)
+		{
+			LastDefinition = TargetDef;
+			if (SelectedBlockIcon && TargetDef)
+			{
+				if (UNGBuildIconRenderer* Renderer = UNGBuildIconRenderer::Get(this))
+				{
+					Renderer->ApplyIconToImage(TargetDef, SelectedBlockIcon);
+				}
+			}
+			OnSelectedBlueprintChanged(TargetDef);
+		}
+		if (BlueprintText)
+		{
+			BlueprintText->SetText(TargetDef
+				? FText::Format(LOCTEXT("DemolishTargetName", "DEMOLISH  •  {0}"), TargetDef->DisplayName)
+				: LOCTEXT("DemolishModeTitle", "DEMOLISH MODE"));
+		}
+		if (PlacementText)
+		{
+			PlacementText->SetColorAndOpacity(FSlateColor(Target ? NGUIStyle::StatusWarning : NGUIStyle::TextSecondary));
+			if (Target && TargetDef)
+			{
+				const FText Cost = TargetDef->FormatCostText();
+				PlacementText->SetText(Cost.IsEmpty()
+					? FText::Format(LOCTEXT("DemolishReadyNoCost", "HP {0}/{1}  •  Click to dismantle"),
+						FMath::RoundToInt(Target->GetHealth()), FMath::RoundToInt(Target->GetMaxHealth()))
+					: FText::Format(LOCTEXT("DemolishReadyCost", "HP {0}/{1}  •  Refund {2}% ({3})"),
+						FMath::RoundToInt(Target->GetHealth()), FMath::RoundToInt(Target->GetMaxHealth()),
+						FMath::RoundToInt(TargetDef->RefundRatio * 100.f), Cost));
+			}
+			else
+			{
+				PlacementText->SetText(LOCTEXT("DemolishAim", "Aim at a built structure to dismantle"));
+			}
+		}
+		if (BrushText) BrushText->SetText(FText::GetEmpty());
+		return;
+	}
+
 	const auto* Definition = Builder->GetSelectedBlueprint();
 	if (LastDefinition.Get() != Definition)
 	{

@@ -24,11 +24,11 @@ class NEXTGENONE_API UNGBuildingRouterStateComponent : public UHFSMStateComponen
 public:
 	UNGBuildingRouterStateComponent();
 
-	/** Event queued on the owning FSM (FSMState_GameRoot) when construction mode becomes active. */
+	/** Event queued on FSMState_GameRoot when construction mode becomes active. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Building")
 	FName EnterEvent = TEXT("Building");
 
-	/** Event queued on the owning FSM when construction mode ends. */
+	/** Event queued on FSMState_GameRoot when construction mode ends. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Building")
 	FName ExitEvent = TEXT("Back");
 
@@ -39,6 +39,9 @@ public:
 #if WITH_EDITOR
 	UFUNCTION(BlueprintCallable, Category="Building|Editor")
 	static bool WireBuildingStateIntoGameRoot();
+
+	UFUNCTION(BlueprintCallable, Category="Building|Editor")
+	static bool WireBuildingSubStates();
 #endif
 
 private:
@@ -71,8 +74,41 @@ private:
 };
 
 /**
- * Place on FSMState_GameBuilding. Listens for the Catalog/Block Picker input (RMB) and mounts/demounts
- * the Block Picker Widget Blueprint into the configured Layout Placeholder via UUIWidgetMounterComponent.
+ * Place on FSMState_GameBuilding. Routes the Building sub-FSM between:
+ * - FSMState_GameBuildActive (Build)
+ * - FSMState_GameBuildDemolish (Demolish)
+ * - FSMState_GameBuildPicker (OpenPicker)
+ */
+UCLASS(Blueprintable, EditInlineNew, meta=(DisplayName="Building Substate Router"))
+class NEXTGENONE_API UNGBuildingSubstateRouterComponent : public UHFSMStateComponent
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Building")
+	FName BuildEvent = TEXT("Build");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Building")
+	FName DemolishEvent = TEXT("Demolish");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Building")
+	FName OpenPickerEvent = TEXT("OpenPicker");
+
+	virtual void Enter() override;
+	virtual void Exit(FName Event) override;
+
+private:
+	void HandleCatalogRequested();
+	UFUNCTION() void HandleBuildStateChanged();
+
+	TWeakObjectPtr<UNGBuildComponent> Building;
+	TWeakObjectPtr<UNGCharacterInputComponent> CharacterInput;
+	bool bLastDemolishMode = false;
+};
+
+/**
+ * Place on FSMState_GameBuildPicker. Mounts WBP_BuildBlockPicker on Enter(), demounts on Exit(),
+ * and routes back to Build or Demolish when the picker closes.
  */
 UCLASS(Blueprintable, EditInlineNew, meta=(DisplayName="Build Block Picker Mounter"))
 class NEXTGENONE_API UNGBuildBlockPickerStateComponent : public UUIWidgetMounterComponent
@@ -88,14 +124,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
 	TArray<FUIInputHintEntry> PickerHints;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Building")
+	FName CloseEvent = TEXT("ClosePicker");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Building")
+	FName DemolishEvent = TEXT("Demolish");
+
 	virtual void Enter() override;
 	virtual void Exit(FName Event) override;
 
 private:
-	void TogglePicker();
-	void ClosePicker();
+	void HandlePickerClosed();
 	UFUNCTION() void HandleBuildStateChanged();
 
 	TWeakObjectPtr<UNGBuildComponent> Building;
-	TWeakObjectPtr<UNGCharacterInputComponent> CharacterInput;
+	bool bClosingFromExit = false;
 };

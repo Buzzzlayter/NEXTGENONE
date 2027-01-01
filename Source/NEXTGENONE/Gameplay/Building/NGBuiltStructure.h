@@ -28,6 +28,7 @@ public:
 	float GetHealth() const { return Health; }
 	float GetMaxHealth() const;
 	float GetHealthPercent() const;
+	void SetDemolishHighlight(bool bEnabled, UMaterialInterface* OverlayMaterial);
 	static float PredictSupport(const UNGBuildDefinition& Block, const FTransform& Transform, const ANGBuiltStructure* Parent);
 	void AttachSupports(ANGBuiltStructure* Parent);
 	bool Dismantle(APlayerState* Builder, TArray<FNGCollapsedBlock>* OutCollapsed = nullptr);
@@ -37,6 +38,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	UFUNCTION() void RebuildMeshes();
@@ -58,4 +60,9 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> Meshes;
+
+	FVector NavObstacleCenter = FVector::ZeroVector;
+	float NavObstacleRadius = 0.f;
+	bool bRegisteredNavObstacle = false;
+	void UpdatePlanetNavObstacle(bool bRegister);
 };

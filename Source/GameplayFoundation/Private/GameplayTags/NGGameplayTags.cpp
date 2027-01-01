@@ -48,6 +48,7 @@ UE_DEFINE_GAMEPLAY_TAG(TAG_InputStance, "Input.Stance");
 UE_DEFINE_GAMEPLAY_TAG(TAG_InputWalk, "Input.Walk");
 UE_DEFINE_GAMEPLAY_TAG(TAG_InputCameraTap, "Input.Camera.Tap");
 UE_DEFINE_GAMEPLAY_TAG(TAG_InputCameraHeld, "Input.Camera.Held");
+UE_DEFINE_GAMEPLAY_TAG(TAG_InputCameraZoom, "Input.Camera.Zoom");
 UE_DEFINE_GAMEPLAY_TAG(TAG_InputVelocity, "Input.Rotation.Velocity");
 UE_DEFINE_GAMEPLAY_TAG(TAG_InputLooking, "Input.Rotation.Looking");
 UE_DEFINE_GAMEPLAY_TAG(TAG_InputPrimary, "Input.Combat.Primary");

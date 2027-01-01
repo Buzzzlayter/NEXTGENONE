@@ -76,6 +76,10 @@ public:
 	bool CanExecute(ENGBuildAction Action) const;
 	bool Execute(ENGBuildAction Action);
 	UFUNCTION(BlueprintPure, Category=Building) bool IsBuilding() const { return State.bActive; }
+	UFUNCTION(BlueprintPure, Category=Building) bool IsDemolishMode() const { return State.bActive && bDemolishMode; }
+	UFUNCTION(BlueprintCallable, Category=Building) void SetDemolishMode(bool bEnabled);
+	UFUNCTION(BlueprintCallable, Category=Building) void ToggleDemolishMode();
+	UFUNCTION(BlueprintPure, Category=Building) ANGBuiltStructure* GetDemolishTarget() const { return DemolishTarget.Get(); }
 	UFUNCTION(BlueprintPure, Category=Building) const UNGBuildDefinition* GetSelectedBlueprint() const { return State.Blueprint; }
 	UFUNCTION(BlueprintPure, Category=Building) TArray<UNGBuildDefinition*> GetAvailableBlueprints() const;
 	UFUNCTION(BlueprintPure, Category=Building) bool HasValidPlacement() const { return bValidPlacement; }
@@ -105,7 +109,9 @@ private:
 	void PublishState();
 	void RefreshMappingContext();
 	void ClearPreview();
+	void ClearDemolishTarget();
 	void UpdatePreview();
+	void UpdateDemolishPreview();
 	UFUNCTION() void InventoryChanged();
 	UFUNCTION() void OnRep_State();
 	UFUNCTION(Server, Reliable) void ServerChooseBlueprint(const UNGBuildDefinition* Blueprint);
@@ -118,6 +124,8 @@ private:
 	UPROPERTY(ReplicatedUsing=OnRep_State) FNGBuildState State;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PreviewMeshes;
 	UPROPERTY(Transient) TObjectPtr<USceneComponent> PreviewRoot;
+	TWeakObjectPtr<ANGBuiltStructure> DemolishTarget;
+	bool bDemolishMode = false;
 	TWeakObjectPtr<const UNGBuildDefinition> PreviewDefinition;
 	TWeakObjectPtr<UNGInventoryManagerComponent> Inventory;
 	TWeakObjectPtr<UPlayerInputSubsystem> InputSubsystem;
