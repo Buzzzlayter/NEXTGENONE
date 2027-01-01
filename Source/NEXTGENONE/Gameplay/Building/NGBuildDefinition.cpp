@@ -1,10 +1,4 @@
 #include "Gameplay/Building/NGBuildDefinition.h"
-#include "Engine/StaticMesh.h"
-
-UStaticMesh* FNGBuildPart::ResolveMesh() const
-{
-	return Mesh ? Mesh.Get() : StreamedMesh.LoadSynchronous();
-}
 
 bool UNGBuildDefinition::IsUsable() const
 {

@@ -1,5 +1,6 @@
 #include "Gameplay/Building/NGBuildPlacement.h"
 #include "Gameplay/Building/NGBuildDefinition.h"
+#include "Gameplay/Building/NGBuildSurface.h"
 #include "Gameplay/Building/NGBuildSnapGeometry.h"
 #include "Gameplay/Building/NGBuiltStructure.h"
 #include "Components/StaticMeshComponent.h"
@@ -173,7 +174,7 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 	FNGBuildPlacement Result;
 	FHitResult Hit;
 	if (!Definition.IsUsable() || !TraceView(Pawn, Hit, View)) return Result;
-	const UPrimitiveComponent* Surface = Hit.GetComponent();
+	UPrimitiveComponent* Surface = Hit.GetComponent();
 	auto* Structure = Cast<ANGBuiltStructure>(Hit.GetActor());
 	if (!Surface) return Result;
 	const ECollisionChannel SurfaceType = Surface->GetCollisionObjectType();
@@ -303,16 +304,21 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 	const FQuat Rotation = GetBuildRotation(Up, nullptr, RotationTicks);
 	const FVector Normal = Hit.ImpactNormal;
 	FVector Center = Hit.ImpactPoint + Normal * (GetSupportDistance(Bounds, Rotation, Normal) + SurfaceClearance + DepthOffset);
-	if (!Structure && Definition.Parts.Num() > 1 && (Normal | Up) > .85)
+	const bool bLargeSet = !Structure && Definition.Parts.Num() > 1
+		&& Bounds.GetExtent().GetMax() > BuildReach * .75;
+	if (bLargeSet && (Normal | Up) > .85)
 	{
 		const FVector Away = FVector::VectorPlaneProject(Hit.ImpactPoint - Pawn.GetActorLocation(), Normal).GetSafeNormal();
-		const double Radius = GetSupportDistance(Bounds, Rotation, Away);
-		if (Radius > BuildReach * .75)
-		{
-			Center += Away * Radius;
-		}
+		Center += Away * GetSupportDistance(Bounds, Rotation, Away);
 	}
 	Result.Transform = FTransform(Rotation, Center - Rotation.RotateVector(Bounds.GetCenter()));
+	if (bLargeSet)
+	{
+		if ((Normal | Up) < .5) return Result;
+		Result.Transform.AddToTranslation(-Normal * DepthOffset);
+		if (!NGBuildSurface::Settle(*Surface, Definition, Result.Transform, BuildReach, SurfaceClearance)) return Result;
+		Result.Transform.AddToTranslation(Up * DepthOffset);
+	}
 	Result.Target = Structure;
 	Result.SnapPoint = Hit.ImpactPoint;
 	Result.SnapNormal = Normal;

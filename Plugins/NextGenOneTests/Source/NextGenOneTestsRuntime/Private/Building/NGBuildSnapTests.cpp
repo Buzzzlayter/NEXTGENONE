@@ -4,6 +4,39 @@
 
 #include "Misc/AutomationTest.h"
 #include "Gameplay/Building/NGBuildDefinition.h"
+#include "Gameplay/Building/NGBuildSurface.h"
+#include "Components/BoxComponent.h"
+#include "Engine/World.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGSetGroundTest, "NextGenOne.Building.Sets.Support",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNGSetGroundTest::RunTest(const FString& Parameters)
+{
+	const auto* Set = LoadObject<UNGBuildDefinition>(nullptr, TEXT("/Game/Gameplay/Building/Sets/DA_Set_Habitat.DA_Set_Habitat"));
+	if (!TestNotNull(TEXT("Habitat"), Set)) return false;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World)) return false;
+	AActor* Ground = World->SpawnActor<AActor>();
+	auto* Surface = NewObject<UBoxComponent>(Ground);
+	Ground->SetRootComponent(Surface);
+	Surface->SetBoxExtent(FVector(3000., 3000., 50.));
+	Surface->SetCollisionProfileName(TEXT("BlockAll"));
+	Surface->RegisterComponent();
+	const double Bottom = Set->GetBounds().Min.Z;
+	for (const FVector& Up : {FVector::UpVector, FVector::RightVector})
+	{
+		const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Up);
+		Ground->SetActorTransform(FTransform(Rotation, -Up * 50.));
+		FTransform Pose(Rotation, Up * (300. - Bottom));
+		TestTrue(TEXT("Support below shifted footprint"), NGBuildSurface::Settle(*Surface, *Set, Pose, 900., .75));
+		TestTrue(TEXT("Base reaches ground along local gravity"), FMath::IsNearlyEqual((Pose.GetLocation() | Up) + Bottom, .75, .1));
+		Pose.AddToTranslation(FVector::ForwardVector * 6000.);
+		TestFalse(TEXT("Reject empty space beyond ledge"), NGBuildSurface::Settle(*Surface, *Set, Pose, 900., .75));
+	}
+	World->DestroyWorld(false);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGOverviewSetsTest, "NextGenOne.Building.Sets.Overview",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)

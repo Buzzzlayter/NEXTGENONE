@@ -1,10 +1,10 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "Engine/StaticMesh.h"
 #include "Inventory/NGInventoryItemDefinition.h"
 #include "NGBuildDefinition.generated.h"
 
-class UStaticMesh;
 class UTexture2D;
 
 UENUM(BlueprintType)
@@ -42,7 +42,10 @@ struct FNGBuildPart
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Building")
 	FTransform Transform;
 
-	UStaticMesh* ResolveMesh() const;
+	FORCEINLINE UStaticMesh* ResolveMesh() const
+	{
+		return Mesh ? Mesh.Get() : StreamedMesh.LoadSynchronous();
+	}
 };
 
 UCLASS(BlueprintType)
