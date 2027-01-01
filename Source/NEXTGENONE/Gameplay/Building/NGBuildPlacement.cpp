@@ -312,6 +312,8 @@ bool FNGBuildPlacement::IsClear(const APawn& Pawn, const UNGBuildDefinition& Def
 	const bool bModularInset = Definition.PlacementMode == ENGBuildPlacementMode::GridModule
 		|| Definition.PlacementMode == ENGBuildPlacementMode::SlotAttachment;
 	const double TerrainEmbedFrac = FMath::Clamp(static_cast<double>(CVarBuildMaxTerrainEmbed.GetValueOnGameThread()), 0., 0.85);
+	const FBox PanelBounds = Definition.IsFloorPanel() && Definition.Parts.Num() > 1
+		? Definition.GetBounds() : FBox(ForceInit);
 
 	for (const FNGBuildPart& Part : Definition.Parts)
 	{
@@ -353,7 +355,12 @@ bool FNGBuildPlacement::IsClear(const APawn& Pawn, const UNGBuildDefinition& Def
 		{
 			if (TerrainEmbedFrac <= 0.01) return false;
 			const double LocalHeight = Bounds.GetSize().Z;
-			const double UpperMinZ = Bounds.Min.Z + LocalHeight * TerrainEmbedFrac;
+			double UpperMinZ = Bounds.Min.Z + LocalHeight * TerrainEmbedFrac;
+			if (PanelBounds.IsValid && Part.Transform.GetUnitAxis(EAxis::Z).Z > .9999)
+			{
+				const double Cutoff = PanelBounds.Min.Z + PanelBounds.GetSize().Z * TerrainEmbedFrac;
+				UpperMinZ = FMath::Max(Bounds.Min.Z, (Cutoff - Part.Transform.GetLocation().Z) / Scale.Z);
+			}
 			const double UpperMaxZ = Bounds.Max.Z - (Margin.Z / FMath::Max(Scale.Z, 0.01));
 			if (UpperMaxZ > UpperMinZ + 1.0)
 			{
@@ -432,6 +439,7 @@ void FNGBuildPlacement::GetNeighbors(const ANGBuiltStructure& Anchor, TArray<FTr
 		for (const FNGBuildPort& FixedPort : Ports)
 		{
 			if (FixedPort.bIsAttachmentSlot) continue;
+			if (Def->IsFloorPanel() && FixedPort.Kind != ENGBuildPortKind::FloorEdge) continue;
 			const FTransform FixedWorld = FixedPort.GetLocalTransform() * BaseTransform;
 			const FTransform TargetFrame = FlipZ * FixedWorld;
 			for (const FNGBuildPort& MovingPort : Ports)
@@ -587,6 +595,8 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 				TArray<FNGBuildPort> FixedPorts;
 				TargetDef->GetEffectivePorts(FixedPorts);
 				if (FixedPorts.IsEmpty()) continue;
+				const bool bJoinFloors = Definition.IsFloorPanel() && TargetDef->IsFloorPanel();
+				const double TargetTop = bJoinFloors ? TargetDef->GetBounds().Max.Z : 0.;
 
 				const FTransform TargetActorTransform = TargetStruct->GetActorTransform();
 				if (DebugLevel > 0 && TargetStruct == Structure)
@@ -597,7 +607,10 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 				for (const FNGBuildPort& FixedPort : FixedPorts)
 				{
 					if (FixedPort.bIsAttachmentSlot != bIsAttachment) continue;
-					const FTransform FixedWorld = FixedPort.GetLocalTransform() * TargetActorTransform;
+					if (bJoinFloors && FixedPort.Kind != ENGBuildPortKind::FloorEdge) continue;
+					FTransform FixedLocal = FixedPort.GetLocalTransform();
+					if (bJoinFloors) FixedLocal.AddToTranslation(FVector::UpVector * (TargetTop - FixedPort.Location.Z));
+					const FTransform FixedWorld = FixedLocal * TargetActorTransform;
 					const double DistToAim = FVector::Dist(Hit.ImpactPoint, FixedWorld.GetLocation());
 					if (DistToAim > PortSnapRange && TargetStruct != Structure) continue;
 
@@ -651,9 +664,12 @@ FNGBuildPlacement FNGBuildPlacement::Find(const APawn& Pawn, const UNGBuildDefin
 						for (const FNGBuildPort& MovingPort : MovingPorts)
 						{
 							if (MovingPort.bIsAttachmentSlot) continue;
+							if (bJoinFloors && MovingPort.Kind != ENGBuildPortKind::FloorEdge) continue;
 							if (!UNGBuildDefinition::ArePortsCompatible(FixedPort.Kind, MovingPort.Kind)) continue;
 
-							const FTransform FinalTransform = MovingPort.GetLocalTransform().Inverse() * TargetFrame;
+							FTransform MovingLocal = MovingPort.GetLocalTransform();
+							if (bJoinFloors) MovingLocal.AddToTranslation(FVector::UpVector * (Bounds.Max.Z - MovingPort.Location.Z));
+							const FTransform FinalTransform = MovingLocal.Inverse() * TargetFrame;
 							const double AngularDiff = DesiredRotation.AngularDistance(FinalTransform.GetRotation());
 							const double Score = DistToAim + AngularDiff * 35.0;
 							Candidates.Add({

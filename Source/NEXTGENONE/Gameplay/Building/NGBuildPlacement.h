@@ -66,7 +66,7 @@ struct FNGBuildPlacement
 	static int32 ComputeSupportLegs(const UWorld& World, const UNGBuildDefinition& Definition, const FTransform& Transform,
 		const AActor* IgnoreActor, TArray<FNGSupportLeg>& OutLegs);
 	static void GetNeighbors(const ANGBuiltStructure& Anchor, TArray<FTransform>& OutNeighbors);
-	static FNGBuildPlacement Find(const APawn& Pawn, const UNGBuildDefinition& Definition, uint8 RotationTicks,
+	static NEXTGENONE_API FNGBuildPlacement Find(const APawn& Pawn, const UNGBuildDefinition& Definition, uint8 RotationTicks,
 		int32 Candidate = 0, const FNGBuildView* View = nullptr, uint8 Depth = 5,
 		const FTransform* PreferredTransform = nullptr, bool bDrawDebug = false);
 };

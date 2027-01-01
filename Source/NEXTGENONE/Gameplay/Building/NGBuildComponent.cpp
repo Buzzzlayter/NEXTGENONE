@@ -27,9 +27,11 @@
 
 namespace
 {
+	constexpr float DefaultPreviewInterpSpeed = 18.f;
+	constexpr TCHAR PreviewSpeedName[] = TEXT("ng.Build.PreviewInterpSpeed");
 	TAutoConsoleVariable<float> CVarBuildPreviewInterpSpeed(
-		TEXT("ng.Build.PreviewInterpSpeed"),
-		18.f,
+		PreviewSpeedName,
+		DefaultPreviewInterpSpeed,
 		TEXT("Visual interpolation speed for building preview ghost (0 = instant)"),
 		ECVF_Default);
 }
@@ -695,7 +697,9 @@ void UNGBuildComponent::UpdatePreview(float DeltaTime)
 		bHasLastSnap = false;
 	}
 
-	const float InterpSpeed = CVarBuildPreviewInterpSpeed.GetValueOnGameThread();
+	// Live Coding can replace the registered variable while the preview is active.
+	const IConsoleVariable* Speed = IConsoleManager::Get().FindConsoleVariable(PreviewSpeedName);
+	const float InterpSpeed = Speed ? Speed->GetFloat() : DefaultPreviewInterpSpeed;
 	SmoothedPreviewTransform = Placement.PreviewPose(SmoothedPreviewTransform, bHasSmoothedPreview, InterpSpeed, DeltaTime);
 	bHasSmoothedPreview = true;
 	PreviewRoot->SetWorldTransform(SmoothedPreviewTransform);

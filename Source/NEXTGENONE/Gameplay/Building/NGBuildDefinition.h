@@ -186,6 +186,14 @@ public:
 	float BlockMaxVerticalLoad = 12.f;
 
 	bool IsUsable() const;
+	FORCEINLINE bool IsFloorPanel() const
+	{
+		if (PlacementMode != ENGBuildPlacementMode::GridModule) return false;
+		int32 Edges = 0;
+		for (const FNGBuildPort& Port : Ports)
+			if (!Port.bIsAttachmentSlot && Port.Kind == ENGBuildPortKind::FloorEdge) ++Edges;
+		return Edges >= 4;
+	}
 	FBox GetBounds() const;
 	FText FormatCostText() const;
 	void GetEffectivePorts(TArray<FNGBuildPort>& OutPorts) const;

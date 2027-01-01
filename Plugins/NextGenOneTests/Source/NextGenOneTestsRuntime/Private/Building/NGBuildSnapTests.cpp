@@ -90,18 +90,27 @@ bool FNGSetGroundTest::RunTest(const FString& Parameters)
 	const auto* Deck = LoadObject<UNGBuildDefinition>(nullptr, TEXT("/Game/Gameplay/Building/DA_Build_Platform.DA_Build_Platform"));
 	if (TestNotNull(TEXT("Platform"), Deck) && TestEqual(TEXT("Deck and two rails"), Deck->Parts.Num(), 3))
 	{
-		TestFalse(TEXT("No vertical supports"), Deck->bGenerateSupportLegs);
+		TestTrue(TEXT("Deck uses floor edge snapping"), Deck->IsFloorPanel());
+		if (Deck->bGenerateSupportLegs)
+			TestNotNull(TEXT("Deck supports have a mesh"), Deck->SupportLegMesh.LoadSynchronous());
 		const FBox Bounds = Deck->GetBounds();
 		auto* Support = NewObject<UStaticMeshComponent>(Ground);
 		Support->SetCollisionProfileName(TEXT("BlockAll"));
-		Support->RegisterComponent();
 		const FCollisionShape Probe = FCollisionShape::MakeBox(Bounds.GetExtent() * FVector(.95, .95, .85));
+		FCollisionQueryParams RailQuery;
+		RailQuery.AddIgnoredComponent(Surface);
+		const auto HitsRail = [&](const FVector& Center, const FQuat& Orientation)
+		{
+			return World->OverlapAnyTestByObjectType(Center, Orientation,
+				FCollisionObjectQueryParams(ECC_WorldStatic), Probe, RailQuery);
+		};
 		for (int32 Index = 1; Index < Deck->Parts.Num(); ++Index)
 		{
 			const FNGBuildPart& Rail = Deck->Parts[Index];
 			UStaticMesh* Mesh = Rail.ResolveMesh();
 			if (!TestNotNull(TEXT("Rail mesh"), Mesh)) continue;
 			Support->SetStaticMesh(Mesh);
+			Support->RegisterComponent();
 			const FBox RailBox = Mesh->GetBoundingBox().TransformBy(Rail.Transform);
 			TestTrue(TEXT("Horizontal rail below deck"), RailBox.GetSize().Y > 10. * RailBox.GetSize().Z
 				&& RailBox.GetCenter().Z < Bounds.GetCenter().Z);
@@ -110,13 +119,14 @@ bool FNGSetGroundTest::RunTest(const FString& Parameters)
 				const FQuat Rotation = FRotator(3., Yaw, -2.).Quaternion();
 				const FTransform Frame(Rotation, -Rotation.RotateVector(Bounds.GetCenter()));
 				Support->SetWorldTransform(Rail.Transform * Frame);
-				TestTrue(TEXT("Probe detects rail"), Support->OverlapComponent(Frame.TransformPosition(RailBox.GetCenter()), Rotation, Probe));
+				TestTrue(TEXT("Probe detects rail"), HitsRail(Frame.TransformPosition(RailBox.GetCenter()), Rotation));
 				for (const FVector Offset : {FVector(Bounds.GetSize().X, 0., 0.), FVector(0., Bounds.GetSize().Y, 0.)})
 				{
 					for (const double Side : {-1., 1.})
-						TestFalse(TEXT("Rail leaves adjacent deck clear"), Support->OverlapComponent(Rotation.RotateVector(Offset * Side), Rotation, Probe));
+						TestFalse(TEXT("Rail leaves adjacent deck clear"), HitsRail(Rotation.RotateVector(Offset * Side), Rotation));
 				}
 			}
+			Support->UnregisterComponent();
 		}
 		const FQuat Slope(FVector::RightVector, FMath::DegreesToRadians(12.));
 		Ground->SetActorTransform(FTransform(Slope, -Slope.GetAxisZ() * 50.));
@@ -308,6 +318,50 @@ bool FNGBuildSnapResponsivenessTest::RunTest(const FString& Parameters)
 
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerState.h"
+#include "GameFramework/Character.h"
+#include "Gameplay/Building/NGBuildPlacement.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGDeckEdgeTest, "NextGenOne.Building.Snap.DeckEdges",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNGDeckEdgeTest::RunTest(const FString& Parameters)
+{
+	const auto* Deck = LoadObject<UNGBuildDefinition>(nullptr, TEXT("/Game/Gameplay/Building/DA_Build_Platform.DA_Build_Platform"));
+	if (!TestNotNull(TEXT("Deck"), Deck)) return false;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World)) return false;
+	World->InitializeActorsForPlay(FURL());
+	auto* Builder = World->SpawnActor<APlayerState>();
+	auto* Anchor = World->SpawnActor<ANGBuiltStructure>();
+	auto* Pawn = World->SpawnActor<ACharacter>(FVector(0., 0., 300.), FRotator::ZeroRotator);
+	if (Builder && Anchor && Pawn)
+	{
+		Anchor->Initialize(*Deck, *Builder);
+		Anchor->ProcessEvent(Anchor->FindFunctionChecked(TEXT("RebuildMeshes")), nullptr);
+		Anchor->AttachSupports(nullptr);
+		const FBox Bounds = Deck->GetBounds();
+		auto* Ground = World->SpawnActor<AActor>();
+		auto* Surface = NewObject<UBoxComponent>(Ground);
+		Ground->SetRootComponent(Surface);
+		Surface->SetBoxExtent(FVector(1000., 1000., 50.));
+		Surface->SetCollisionProfileName(TEXT("BlockAll"));
+		Surface->SetWorldLocation(FVector::UpVector * (Bounds.GetCenter().Z - 50.));
+		Surface->RegisterComponent();
+		for (const FVector Axis : {FVector::ForwardVector, -FVector::ForwardVector, FVector::RightVector, -FVector::RightVector})
+		{
+			const FVector Aim = Bounds.GetCenter() + Axis * Bounds.GetExtent() * .8 + FVector::UpVector * Bounds.GetExtent().Z;
+			const FVector Eyes = Pawn->GetPawnViewLocation();
+			const FNGBuildView View{Eyes, (Aim - Eyes).GetSafeNormal()};
+			const auto Pick = FNGBuildPlacement::Find(*Pawn, *Deck, 0, 0, &View);
+			TestTrue(TEXT("Deck snaps over half-buried rails"), Pick.bSnapped && Pick.bCanPlace && Pick.Target == Anchor);
+			TestTrue(TEXT("Adjacent deck stays level on aimed side"), Pick.Transform.TransformPosition(Bounds.GetCenter())
+				.Equals(Bounds.GetCenter() + Axis * Bounds.GetSize(), 2.));
+		}
+	}
+	else AddError(TEXT("Could not spawn deck fixture"));
+	World->DestroyWorld(false);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGBuildMovementBaseTest, "NextGenOne.Building.Network.MovementBase",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -318,6 +372,7 @@ bool FNGBuildMovementBaseTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Buildable set"), Set)) return false;
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	if (!TestNotNull(TEXT("Test world"), World)) return false;
+	World->InitializeActorsForPlay(FURL());
 	auto* Builder = World->SpawnActor<APlayerState>();
 	auto* Structure = World->SpawnActor<ANGBuiltStructure>();
 	if (TestNotNull(TEXT("Builder"), Builder) && TestNotNull(TEXT("Structure"), Structure))
