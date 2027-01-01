@@ -19,6 +19,8 @@ public class NextGenOneTestsEditor : ModuleRules
 				"GameplayTags",
 				"GameplayTasks",
 				"GameplayFoundation",
+				"EnhancedInput",
+				"UIModule",
 				"NEXTGENONE"
 			});
 	}
