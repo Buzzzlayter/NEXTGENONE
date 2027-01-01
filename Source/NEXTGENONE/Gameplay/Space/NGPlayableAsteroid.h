@@ -9,6 +9,7 @@ class UStaticMeshComponent;
 class UMaterialInterface;
 class UInstancedStaticMeshComponent;
 class UNGPlayableAsteroidGeology;
+class UNGPlanetNavComponent;
 class UNGRadialGravityComponent;
 struct FNGPlayableAsteroidMesh;
 
@@ -30,6 +31,7 @@ public:
 
 	double GetExclusionRadius() const;
 	void ConfigureSatellite(const ANGPlayableAsteroid& Home, int32 Variant);
+	UNGPlanetNavComponent* GetPlanetNav() const { return PlanetNav; }
 
 protected:
 	virtual void PreRegisterAllComponents() override;
@@ -42,6 +44,7 @@ protected:
 private:
 	void ConfigureGravity();
 	void BuildMesh(bool bForce = false);
+	void RebuildPlanetNav();
 	void GenerateSurface(FNGPlayableAsteroidMesh& Surface, int32 SurfaceResolution) const;
 	void BuildOutcrops(const FNGPlayableAsteroidMesh& Surface, bool bBake);
 #if WITH_EDITOR
@@ -112,6 +115,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Asteroid")
 	TObjectPtr<UNGRadialGravityComponent> GravitySource;
+
+	UPROPERTY(VisibleAnywhere, Category="Asteroid|Navigation")
+	TObjectPtr<UNGPlanetNavComponent> PlanetNav;
 
 	int32 LastSeed = 0;
 	FVector LastRadii = FVector::ZeroVector;

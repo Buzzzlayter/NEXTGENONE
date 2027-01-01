@@ -162,6 +162,7 @@ void ANGPlayableAsteroid::Bake()
 	AddInstanceComponent(BakedSurface);
 	BakedSurface->RegisterComponent();
 	BuildOutcrops(Collision, true);
+	RebuildPlanetNav();
 	UE_LOG(LogTemp, Display, TEXT("Asteroid Bake saved %s (Nanite %d, collision %d, %d instance groups). Save the level to keep the assignment."),
 		*PackageName, NaniteResolution, CollisionResolution, BakedOutcrops.Num());
 }

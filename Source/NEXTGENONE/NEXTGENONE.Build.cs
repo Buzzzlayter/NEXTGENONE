@@ -15,7 +15,7 @@ public class NEXTGENONE : ModuleRules
 
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "AssetTools", "MeshDescription", "StaticMeshDescription", "UnrealEd" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "AssetTools", "BlueprintGraph", "MeshDescription", "StaticMeshDescription", "UMGEditor", "UnrealEd" });
 		}
 	}
 }

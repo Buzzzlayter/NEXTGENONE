@@ -50,11 +50,12 @@ private:
 	TArray<FUIInputHintEntry> CustomBuildHints;
 	TSubclassOf<UUIKeyHintWidget> HintWidgetClass;
 	bool bHintsInitialized = false;
+	bool bLastDemolishMode = false;
 	FIntVector4 LastBrush = FIntVector4(-1, -1, -1, -1);
 	FIntPoint LastSnap = FIntPoint(-1, -1);
 };
 
-/** Mounts the Construction HUD panel and manages the RMB Block Selection Picker overlay/placeholder. */
+/** Mounts the Construction HUD panel (WBP_BuildPanel) into its configured Layout Placeholder while the Building HFSM state is active. */
 UCLASS(Blueprintable, EditInlineNew, DisplayName="Construction Panel")
 class NEXTGENONE_API UNGBuildHUD : public UUIWidgetMounterComponent
 {
@@ -63,36 +64,10 @@ class NEXTGENONE_API UNGBuildHUD : public UUIWidgetMounterComponent
 public:
 	UNGBuildHUD();
 	virtual void Enter() override;
-	virtual void Exit(FName Event) override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Block Picker")
-	TSubclassOf<UNGBuildBlockPickerWidget> BlockPickerWidgetClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Block Picker")
-	FGameplayTag BlockPickerPlaceholderID;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Block Picker")
-	ELayoutLayer BlockPickerLayer = ELayoutLayer::Popup;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
 	TSubclassOf<UUIKeyHintWidget> HintWidgetClass;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
 	TArray<FUIInputHintEntry> BuildHints;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hints")
-	TArray<FUIInputHintEntry> PickerHints;
-
-private:
-	UFUNCTION() void PawnChanged(APawn* Previous, APawn* Current);
-	UFUNCTION() void RefreshPanel();
-	void ToggleBlockPicker();
-	void CloseBlockPicker();
-
-	TWeakObjectPtr<APlayerController> BoundController;
-	TWeakObjectPtr<UNGBuildComponent> Building;
-	TWeakObjectPtr<UNGCharacterInputComponent> CharacterInput;
-
-	UPROPERTY(Transient) TObjectPtr<UNGBuildBlockPickerWidget> BlockPicker;
-	UPROPERTY(Transient) TObjectPtr<UUILayoutTemplate> PickerLayout;
 };

@@ -4,6 +4,7 @@
 #include "Engine/TimerHandle.h"
 #include "NGCharacterInputComponent.generated.h"
 
+enum class ENGBuildCamera : uint8;
 class UPlayerInputSubsystem;
 
 /** Project input adapter for ALS movement; other actions are routed through GAS. No physical keys or runtime-created input assets. */
@@ -25,9 +26,18 @@ private:
 	TSet<FGameplayTag> ActivatedNativeActions;
 	FTimerHandle DashInputTimer;
 	FTimerHandle BuildRepeatTimer;
+	TOptional<ENGBuildCamera> SavedCamera;
+	TOptional<ENGBuildCamera> LastForcedCamera;
+	TOptional<ENGBuildCamera> PreferredBuildCamera;
+	bool bSavedRightShoulder = true;
+	float WheelRemainder = 0.f;
 	void DispatchDash();
 	void CancelPendingDash();
+	void StartBuildPlacement();
 	void RepeatBuildPlacement();
 	void CancelBuildPlacement();
+	void RestoreCamera();
+	void CycleBuildCamera();
+	UFUNCTION() void BuildStateChanged();
 	UFUNCTION() void GameplayBlocked(bool bBlocked);
 };

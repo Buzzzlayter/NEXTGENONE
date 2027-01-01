@@ -5,13 +5,15 @@
 #include "NGAIMoveState.generated.h"
 
 class UPathFollowingComponent;
+class UNGPlanetNavComponent;
 
 UENUM(BlueprintType)
 enum class ENGAIMoveDestination : uint8
 {
 	Point,
 	LastKnownTarget,
-	Reposition
+	Reposition,
+	FollowLeader
 };
 
 UCLASS(Blueprintable)
@@ -28,10 +30,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="AI|Move", meta=(ExposeOnSpawn="true", ClampMin="0", EditCondition="DestinationType == ENGAIMoveDestination::Reposition")) float MinMoveDistance = 200.f;
 protected:
 	virtual void StartAction() override;
+	virtual void Tick(float DeltaTime) override;
 	virtual void ReleaseActionResources() override;
 private:
-	bool ResolveDestination(FVector& Goal) const;
+	bool ResolveDestination(FVector& Goal, bool& bOutFollowingLeader) const;
+	bool ResolveEscortSlot(const class ANGBotCharacter& Bot, const APawn& Leader, FVector& OutGoal) const;
+	bool ResolvePatrolPoint(const class ANGBotCharacter& Bot, FVector& OutGoal) const;
 	TWeakObjectPtr<UPathFollowingComponent> PathFollowing;
 	FAIRequestID MoveRequestID = FAIRequestID::InvalidRequest;
 	FDelegateHandle MoveFinishedHandle;
+	TWeakObjectPtr<const UNGPlanetNavComponent> ActivePlanetNav;
+	TWeakObjectPtr<APawn> ActiveFollowLeader;
+	TArray<FVector> PlanetWaypoints;
+	FVector PlanetGoal = FVector::ZeroVector;
+	FVector LastProgressLocation = FVector::ZeroVector;
+	int32 CurrentWaypointIndex = 0;
+	float StuckTimer = 0.f;
+	float FollowRepathTimer = 0.f;
+	bool bUsingPlanetNav = false;
+	bool bRepathedOnce = false;
+	bool bFollowingLeader = false;
 };

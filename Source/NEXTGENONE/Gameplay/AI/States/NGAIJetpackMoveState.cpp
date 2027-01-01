@@ -9,6 +9,7 @@
 #include "GameFramework/Character.h"
 #include "Gameplay/Character/NGCharacterMovementComponent.h"
 #include "Gameplay/Debug/NGAIDebugDraw.h"
+#include "Gameplay/Space/NGPlanetNavComponent.h"
 #include "GameplayTags/NGGameplayTags.h"
 #include "NavigationData.h"
 #include "NavigationSystem.h"
@@ -24,19 +25,33 @@ namespace
 
 bool UNGAIJetpackMoveState::ResolveLandingPoint(const FVector& Point, FVector& ProjectedPoint) const
 {
-	const auto* NavData = LandingNavData.Get();
-	FNavLocation NavPoint;
-	if (!NavData || !NavData->ProjectPoint(Point, NavPoint, FVector(LandingPointTolerance))) return false;
+	FVector CandidateLocation;
+	if (const auto* PlanetNav = LandingPlanetNav.Get())
+	{
+		FVector Normal;
+		if (!PlanetNav->ProjectPoint(Point, CandidateLocation, Normal, 2)) return false;
+	}
+	else
+	{
+		const auto* NavData = LandingNavData.Get();
+		FNavLocation NavPoint;
+		if (!NavData || !NavData->ProjectPoint(Point, NavPoint, FVector(LandingPointTolerance))) return false;
+		CandidateLocation = NavPoint.Location;
+	}
 	const auto& Movement = *FlightMovement.Get();
-	const double DistanceSquared = Movement.ProjectToGravityFloor(NavPoint.Location - Movement.GetActorFeetLocation()).SizeSquared();
+	const double DistanceSquared = Movement.ProjectToGravityFloor(CandidateLocation - Movement.GetActorFeetLocation()).SizeSquared();
 	if (DistanceSquared < FMath::Square(MinLandingDistance) || DistanceSquared > FMath::Square(MaxLandingDistance)
-		|| !IsLandingApproachClear(NavPoint.Location) || !HasLandingRoute(NavPoint.Location)) return false;
-	ProjectedPoint = NavPoint.Location;
+		|| !IsLandingApproachClear(CandidateLocation) || !HasLandingRoute(CandidateLocation)) return false;
+	ProjectedPoint = CandidateLocation;
 	return true;
 }
 
 bool UNGAIJetpackMoveState::HasLandingRoute(const FVector& Point) const
 {
+	if (const auto* PlanetNav = LandingPlanetNav.Get())
+	{
+		return PlanetNav->HasRoute(LandingNavAnchor, Point);
+	}
 	const auto* NavData = LandingNavData.Get();
 	const auto* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	if (!NavData || !Navigation) return false;
@@ -59,20 +74,30 @@ bool UNGAIJetpackMoveState::IsLandingApproachClear(const FVector& Point) const
 
 bool UNGAIJetpackMoveState::FindNearbyLandingPoint(FVector& ProjectedPoint) const
 {
+	const auto* PlanetNav = LandingPlanetNav.Get();
 	const auto* NavData = LandingNavData.Get();
-	if (!NavData) return false;
+	if (!PlanetNav && !NavData) return false;
 	const auto* Movement = FlightMovement.Get();
 	const FVector Feet = Movement->GetActorFeetLocation();
 	const double MinDistanceSquared = FMath::Square(MinLandingDistance);
 	double BestDistanceSquared = 0.0;
 	for (int32 Attempt = 0; Attempt < 8; ++Attempt)
 	{
-		FNavLocation Candidate;
-		if (!NavData->GetRandomReachablePointInRadius(LandingNavAnchor, MaxLandingDistance, Candidate)) continue;
-		const double DistanceSquared = Movement->ProjectToGravityFloor(Candidate.Location - Feet).SizeSquared();
+		FVector CandidateLocation;
+		if (PlanetNav)
+		{
+			if (!PlanetNav->FindRandomReachablePoint(LandingNavAnchor, MinLandingDistance, MaxLandingDistance, CandidateLocation, 4)) continue;
+		}
+		else
+		{
+			FNavLocation Candidate;
+			if (!NavData->GetRandomReachablePointInRadius(LandingNavAnchor, MaxLandingDistance, Candidate)) continue;
+			CandidateLocation = Candidate.Location;
+		}
+		const double DistanceSquared = Movement->ProjectToGravityFloor(CandidateLocation - Feet).SizeSquared();
 		if (DistanceSquared < MinDistanceSquared || DistanceSquared > FMath::Square(MaxLandingDistance)
-			|| DistanceSquared <= BestDistanceSquared || !IsLandingApproachClear(Candidate.Location)) continue;
-		ProjectedPoint = Candidate.Location;
+			|| DistanceSquared <= BestDistanceSquared || !IsLandingApproachClear(CandidateLocation)) continue;
+		ProjectedPoint = CandidateLocation;
 		BestDistanceSquared = DistanceSquared;
 	}
 	return BestDistanceSquared > 0.0;
@@ -80,8 +105,9 @@ bool UNGAIJetpackMoveState::FindNearbyLandingPoint(FVector& ProjectedPoint) cons
 
 bool UNGAIJetpackMoveState::FindLowerLandingPoint(FVector& ProjectedPoint) const
 {
+	const auto* PlanetNav = LandingPlanetNav.Get();
 	const auto* NavData = LandingNavData.Get();
-	if (!NavData) return false;
+	if (!PlanetNav && !NavData) return false;
 	const auto& Movement = *FlightMovement.Get();
 	const FVector Feet = Movement.GetActorFeetLocation();
 	const FVector Gravity = Movement.GetGravityDirection();
@@ -98,11 +124,21 @@ bool UNGAIJetpackMoveState::FindLowerLandingPoint(FVector& ProjectedPoint) const
 	{
 		for (const FVector& Direction : Directions)
 		{
-			FNavLocation Candidate;
-			if (!NavData->ProjectPoint(SearchOrigin + Direction * Radius, Candidate, SearchExtent)) continue;
-			const double Drop = FVector::DotProduct(Candidate.Location - Feet, Gravity);
-			if (Drop < MinDrop || Drop > GroundProbeDepth || !IsLandingApproachClear(Candidate.Location)) continue;
-			ProjectedPoint = Candidate.Location;
+			FVector CandidateLocation;
+			if (PlanetNav)
+			{
+				FVector Normal;
+				if (!PlanetNav->ProjectPoint(Feet + Direction * Radius, CandidateLocation, Normal, 2)) continue;
+			}
+			else
+			{
+				FNavLocation Candidate;
+				if (!NavData->ProjectPoint(SearchOrigin + Direction * Radius, Candidate, SearchExtent)) continue;
+				CandidateLocation = Candidate.Location;
+			}
+			const double Drop = FVector::DotProduct(CandidateLocation - Feet, Gravity);
+			if (Drop < MinDrop || Drop > GroundProbeDepth || !IsLandingApproachClear(CandidateLocation)) continue;
+			ProjectedPoint = CandidateLocation;
 			return true;
 		}
 	}
@@ -169,7 +205,9 @@ void UNGAIJetpackMoveState::StartAction()
 		return;
 	}
 	FlightMovement = Movement;
-	const auto* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	const auto* PlanetNavSubsystem = GetWorld() ? GetWorld()->GetSubsystem<UNGPlanetNavSubsystem>() : nullptr;
+	const UNGPlanetNavComponent* PlanetNav = PlanetNavSubsystem ? PlanetNavSubsystem->FindNavForLocation(Character->GetActorLocation()) : nullptr;
+	const auto* Navigation = !PlanetNav ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()) : nullptr;
 	const auto* NavData = Navigation ? Navigation->GetNavDataForProps(Character->GetNavAgentPropertiesRef(), Character->GetActorLocation()) : nullptr;
 	FVector LaunchSurface = Movement->GetActorFeetLocation();
 	if (Movement->IsFalling())
@@ -184,17 +222,30 @@ void UNGAIJetpackMoveState::StartAction()
 		}
 		LaunchSurface += Movement->GetGravityDirection() * Floor.GetDistanceToFloor();
 	}
-	FNavLocation LaunchNavPoint;
-	if (!NavData)
+	if (!PlanetNav && !NavData)
 	{
 		FinishAction(ENGAIActionResult::Failed, TEXT("No navigation data for flight"));
 		return;
 	}
+	LandingPlanetNav = PlanetNav;
 	LandingNavData = NavData;
 	bool bFoundLanding = false;
-	if (NavData->ProjectPoint(LaunchSurface, LaunchNavPoint, FVector(LandingPointTolerance)))
+	bool bProjectedLaunch = false;
+	FVector ProjectedLaunchPoint = LaunchSurface;
+	if (PlanetNav)
 	{
-		LandingNavAnchor = LaunchNavPoint.Location;
+		FVector Normal;
+		bProjectedLaunch = PlanetNav->ProjectPoint(LaunchSurface, ProjectedLaunchPoint, Normal, 2);
+	}
+	else if (NavData)
+	{
+		FNavLocation LaunchNavPoint;
+		bProjectedLaunch = NavData->ProjectPoint(LaunchSurface, LaunchNavPoint, FVector(LandingPointTolerance));
+		ProjectedLaunchPoint = LaunchNavPoint.Location;
+	}
+	if (bProjectedLaunch)
+	{
+		LandingNavAnchor = ProjectedLaunchPoint;
 		const FVector RequestedOffset = Movement->ProjectToGravityFloor(Destination - Movement->GetActorFeetLocation());
 		const FVector RequestedLanding = Destination - RequestedOffset + RequestedOffset.GetClampedToMaxSize(MaxLandingDistance);
 		bFoundLanding = (!Destination.IsZero() && ResolveLandingPoint(RequestedLanding, LandingPoint)) || FindNearbyLandingPoint(LandingPoint);
@@ -250,12 +301,20 @@ void UNGAIJetpackMoveState::Tick(float DeltaTime)
 	const FVector HorizontalOffset = Movement->ProjectToGravityFloor(LandingOffset);
 	if (Movement->IsMovingOnGround() && bWasAirborne)
 	{
-		const auto* NavData = LandingNavData.Get();
-		FNavLocation ActualLanding;
+		bool bValidNavLanding = false;
+		if (const auto* PlanetNav = LandingPlanetNav.Get())
+		{
+			FVector Projected, Normal;
+			bValidNavLanding = PlanetNav->ProjectPoint(Feet, Projected, Normal, 2) && HasLandingRoute(Projected);
+		}
+		else if (const auto* NavData = LandingNavData.Get())
+		{
+			FNavLocation ActualLanding;
+			bValidNavLanding = NavData->ProjectPoint(Feet, ActualLanding, FVector(LandingPointTolerance)) && HasLandingRoute(ActualLanding.Location);
+		}
 		const bool bReachedDestination = HorizontalOffset.SizeSquared() <= FMath::Square(AcceptanceRadius)
 			&& FMath::Abs(Movement->GetGravitySpaceZ(LandingOffset)) <= LandingPointTolerance
-			&& NavData && NavData->ProjectPoint(Feet, ActualLanding, FVector(LandingPointTolerance))
-			&& HasLandingRoute(ActualLanding.Location);
+			&& bValidNavLanding;
 		FinishAction(bReachedDestination ? ENGAIActionResult::Succeeded : ENGAIActionResult::Failed,
 			bReachedDestination ? TEXT("Landed at destination") : TEXT("Landed outside destination"));
 		return;
@@ -272,12 +331,28 @@ void UNGAIJetpackMoveState::Tick(float DeltaTime)
 	if (!bRecoveryFlight && bWasAirborne && LandingUpdateRemaining <= 0.f)
 	{
 		LandingUpdateRemaining = LandingUpdateInterval;
-		const auto* NavData = LandingNavData.Get();
-		FNavLocation ProjectedPoint;
-		bBrakeForEdge = HorizontalVelocity.SizeSquared() > FMath::Square(100.f)
-			&& (!NavData || !NavData->ProjectPoint(Feet + HorizontalVelocity * .65f, ProjectedPoint,
-				FVector(LandingPointTolerance, LandingPointTolerance, GroundProbeDepth))
-				|| Movement->GetGravitySpaceZ(ProjectedPoint.Location - Feet) > 60.f);
+		if (HorizontalVelocity.SizeSquared() > FMath::Square(100.f))
+		{
+			const FVector ProbePoint = Feet + HorizontalVelocity * .65f;
+			if (const auto* PlanetNav = LandingPlanetNav.Get())
+			{
+				FVector Projected, Normal;
+				bBrakeForEdge = !PlanetNav->ProjectPoint(ProbePoint, Projected, Normal, 1)
+					|| Movement->GetGravitySpaceZ(Projected - Feet) > 60.f;
+			}
+			else
+			{
+				const auto* NavData = LandingNavData.Get();
+				FNavLocation ProjectedPoint;
+				bBrakeForEdge = !NavData || !NavData->ProjectPoint(ProbePoint, ProjectedPoint,
+					FVector(LandingPointTolerance, LandingPointTolerance, GroundProbeDepth))
+					|| Movement->GetGravitySpaceZ(ProjectedPoint.Location - Feet) > 60.f;
+			}
+		}
+		else
+		{
+			bBrakeForEdge = false;
+		}
 		RequestLandingQuery();
 	}
 	NGAIDebugDraw::DrawJetpackFlight(*Movement, LandingPoint, bBrakeForEdge);
@@ -306,4 +381,5 @@ void UNGAIJetpackMoveState::ReleaseActionResources()
 	}
 	FlightMovement.Reset();
 	LandingNavData.Reset();
+	LandingPlanetNav.Reset();
 }

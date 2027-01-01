@@ -380,19 +380,28 @@ void ANGRocketProjectile::ApplyBlast(const FVector& Origin, const FHitResult* Di
 		FCollisionShape::MakeSphere(BlastRadius), Params);
 
 	TSet<APawn*> HitPawns;
+	TSet<AActor*> HitStructures;
 	TSet<UPrimitiveComponent*> HitComponents;
 	for (const auto& Overlap : Overlaps)
 	{
 		auto* Component = Overlap.GetComponent();
 		if (!IsValid(Component)) continue;
 		if (auto* Pawn = Cast<APawn>(Overlap.GetActor())) HitPawns.Add(Pawn);
-		else if (Component->IsSimulatingPhysics() || Component->IsA<UGeometryCollectionComponent>()) HitComponents.Add(Component);
+		else
+		{
+			if (AActor* Actor = Overlap.GetActor(); IsValid(Actor) && Actor != this) HitStructures.Add(Actor);
+			if (Component->IsSimulatingPhysics() || Component->IsA<UGeometryCollectionComponent>()) HitComponents.Add(Component);
+		}
 	}
 	const auto* DirectPawn = DirectHit ? Cast<APawn>(DirectHit->GetActor()) : nullptr;
 	if (DirectHit)
 	{
 		if (auto* Pawn = Cast<APawn>(DirectHit->GetActor())) HitPawns.Add(Pawn);
-		else if (auto* Component = DirectHit->GetComponent()) HitComponents.Add(Component);
+		else
+		{
+			if (AActor* Actor = DirectHit->GetActor(); IsValid(Actor) && Actor != this) HitStructures.Add(Actor);
+			if (auto* Component = DirectHit->GetComponent()) HitComponents.Add(Component);
+		}
 	}
 
 	auto IsExposed = [&](const AActor* Target, const FVector& Position)
@@ -411,6 +420,17 @@ void ANGRocketProjectile::ApplyBlast(const FVector& Origin, const FHitResult* Di
 	}
 	if (bShooterInBlast && IsValid(Shooter) && IsExposed(Shooter, Shooter->GetActorLocation()))
 		ApplyToCharacter(Shooter, Origin, nullptr);
+
+	AController* InstigatorController = Shooter ? Shooter->GetController() : nullptr;
+	for (AActor* Structure : HitStructures)
+	{
+		if (!IsValid(Structure)) continue;
+		const bool bDirect = DirectHit && DirectHit->GetActor() == Structure;
+		const float Dist = static_cast<float>((Structure->GetActorLocation() - Origin).Size());
+		const float Falloff = bDirect ? 1.f : 1.f - FMath::Clamp(Dist / FMath::Max(1.f, BlastRadius), 0.f, 1.f);
+		const float BlastDamage = BaseDamage * FMath::Lerp(EdgeDamageFraction, 1.f, Falloff);
+		NGDamage::ApplyToActor(Structure, InstigatorController, this, BlastDamage, bDirect ? DirectHit : nullptr);
+	}
 
 	URadialFalloff* StrainField = nullptr;
 	for (auto* Component : HitComponents)

@@ -451,6 +451,8 @@ void ANGSolarSystemGenerator::RebuildSystem()
 	SunLight->SetLightColor(Definition.SunLightColor);
 	SunLight->SetIntensity(Definition.SunLightIntensity);
 	SunLight->SetLightSourceAngle(Definition.SunLightSourceAngle);
+	SunLight->ContactShadowLength = Definition.SunContactShadowLength;
+	SunLight->MarkRenderStateDirty();
 	if (Definition.bAutoAimSunLight)
 	{
 		const FTransform& RootTransform = SystemRoot->GetComponentTransform();

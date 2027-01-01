@@ -1,6 +1,7 @@
 #include "Gameplay/Building/NGBuildBlockPickerWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/BackgroundBlur.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/EditableTextBox.h"
@@ -19,8 +20,10 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Gameplay/Building/NGBuildComponent.h"
 #include "Gameplay/Building/NGBuildDefinition.h"
+#include "Gameplay/Building/NGBuildPreferences.h"
 #include "Gameplay/Building/NGBuildIconRenderer.h"
 #include "Input/PlayerInputSubsystem.h"
+#include "Style/NGUIStyle.h"
 #include "Styling/CoreStyle.h"
 
 #define LOCTEXT_NAMESPACE "NGBuildBlockPicker"
@@ -46,12 +49,22 @@ TSharedRef<SWidget> UNGBuildBlockCardWidget::RebuildWidget()
 		WidgetTree->RootWidget = Frame;
 
 		SelectButton = WidgetTree->ConstructWidget<UButton>();
-		SelectButton->SetBackgroundColor(FLinearColor::Transparent);
+		{
+			FButtonStyle TransparentStyle = SelectButton->GetStyle();
+			FSlateBrush EmptyBrush;
+			EmptyBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
+			TransparentStyle.Normal = EmptyBrush;
+			TransparentStyle.Hovered = NGUIStyle::MakeGlassBrush(NGUIStyle::CardHoverFill, NGUIStyle::BorderHover, NGUIStyle::CardCornerRadius);
+			TransparentStyle.Pressed = NGUIStyle::MakeGlassBrush(NGUIStyle::CardSelectedFill, NGUIStyle::BorderSelected, NGUIStyle::CardCornerRadius);
+			TransparentStyle.NormalPadding = FMargin(0.f);
+			TransparentStyle.PressedPadding = FMargin(0.f);
+			SelectButton->SetStyle(TransparentStyle);
+			SelectButton->SetBackgroundColor(FLinearColor::White);
+		}
 		Frame->SetContent(SelectButton);
 
 		CardBorder = WidgetTree->ConstructWidget<UBorder>();
-		CardBorder->SetBrushColor(NormalColor);
-		CardBorder->SetPadding(FMargin(8.f, 8.f));
+		NGUIStyle::ApplyGlassBorder(CardBorder, NormalColor, NGUIStyle::BorderSubtle, NGUIStyle::CardCornerRadius, NGUIStyle::BorderThickness, FMargin(8.f, 8.f));
 		SelectButton->SetContent(CardBorder);
 
 		auto* Content = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -68,15 +81,15 @@ TSharedRef<SWidget> UNGBuildBlockCardWidget::RebuildWidget()
 		IconFrame->SetContent(BlockIcon);
 
 		BlockNameText = WidgetTree->ConstructWidget<UTextBlock>();
-		BlockNameText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 11));
-		BlockNameText->SetColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.96f, 1.f)));
+		BlockNameText->SetFont(NGUIStyle::MakeFont(11, TEXT("Bold")));
+		BlockNameText->SetColorAndOpacity(FSlateColor(NGUIStyle::TextPrimary));
 		BlockNameText->SetAutoWrapText(true);
 		auto* NameSlot = Content->AddChildToVerticalBox(BlockNameText);
 		NameSlot->SetHorizontalAlignment(HAlign_Center);
 
 		CategoryText = WidgetTree->ConstructWidget<UTextBlock>();
-		CategoryText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9));
-		CategoryText->SetColorAndOpacity(FSlateColor(FLinearColor(0.62f, 0.74f, 0.82f)));
+		CategoryText->SetFont(NGUIStyle::MakeFont(9, TEXT("Regular")));
+		CategoryText->SetColorAndOpacity(FSlateColor(NGUIStyle::TextMuted));
 		auto* CatSlot = Content->AddChildToVerticalBox(CategoryText);
 		CatSlot->SetHorizontalAlignment(HAlign_Center);
 	}
@@ -107,7 +120,9 @@ void UNGBuildBlockCardWidget::ApplyCardVisuals()
 	const UNGBuildDefinition* Def = Definition.Get();
 	if (CardBorder)
 	{
-		CardBorder->SetBrushColor(bSelected ? SelectedColor : NormalColor);
+		NGUIStyle::ApplyGlassBorder(CardBorder, bSelected ? SelectedColor : NormalColor,
+			bSelected ? NGUIStyle::BorderSelected : NGUIStyle::BorderSubtle,
+			NGUIStyle::CardCornerRadius, NGUIStyle::BorderThickness, FMargin(8.f, 8.f));
 	}
 	if (BlockNameText)
 	{
@@ -149,8 +164,15 @@ TSharedRef<SWidget> UNGBuildBlockPickerWidget::RebuildWidget()
 		auto* RootOverlay = WidgetTree->ConstructWidget<UOverlay>();
 		WidgetTree->RootWidget = RootOverlay;
 
+		auto* BackdropBlur = WidgetTree->ConstructWidget<UBackgroundBlur>();
+		BackdropBlur->SetBlurStrength(NGUIStyle::PanelBlurStrength);
+		BackdropBlur->SetApplyAlphaToBlur(true);
+		auto* BackdropBlurSlot = RootOverlay->AddChildToOverlay(BackdropBlur);
+		BackdropBlurSlot->SetHorizontalAlignment(HAlign_Fill);
+		BackdropBlurSlot->SetVerticalAlignment(VAlign_Fill);
+
 		auto* Dimmer = WidgetTree->ConstructWidget<UBorder>();
-		Dimmer->SetBrushColor(FLinearColor(0.01f, 0.02f, 0.03f, 0.58f));
+		Dimmer->SetBrushColor(NGUIStyle::BackdropDimFill);
 		auto* DimmerSlot = RootOverlay->AddChildToOverlay(Dimmer);
 		DimmerSlot->SetHorizontalAlignment(HAlign_Fill);
 		DimmerSlot->SetVerticalAlignment(VAlign_Fill);
@@ -162,46 +184,44 @@ TSharedRef<SWidget> UNGBuildBlockPickerWidget::RebuildWidget()
 		PanelSlot->SetHorizontalAlignment(HAlign_Center);
 		PanelSlot->SetVerticalAlignment(VAlign_Center);
 
-		auto* PanelBorder = WidgetTree->ConstructWidget<UBorder>();
-		PanelBorder->SetBrushColor(FLinearColor(0.025f, 0.042f, 0.06f, 0.96f));
-		PanelBorder->SetPadding(FMargin(20.f, 16.f));
-		PanelSize->SetContent(PanelBorder);
-
 		auto* MainColumn = WidgetTree->ConstructWidget<UVerticalBox>();
-		PanelBorder->SetContent(MainColumn);
+		auto* PanelGlass = NGUIStyle::WrapInBlurredGlassPanel(WidgetTree, MainColumn, FMargin(20.f, 16.f),
+			NGUIStyle::PanelBlurStrength, NGUIStyle::PanelCornerRadius, NGUIStyle::PanelFill, NGUIStyle::BorderSubtle);
+		PanelSize->SetContent(PanelGlass);
 
-		// Header row: title + search + close
 		auto* Header = WidgetTree->ConstructWidget<UHorizontalBox>();
 		MainColumn->AddChildToVerticalBox(Header)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 
 		auto* Title = WidgetTree->ConstructWidget<UTextBlock>();
 		Title->SetText(LOCTEXT("PickerTitle", "CONSTRUCTION BLOCKS"));
-		Title->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 15));
-		Title->SetColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.97f, 1.f)));
+		Title->SetFont(NGUIStyle::MakeFont(15, TEXT("Bold")));
+		Title->SetColorAndOpacity(FSlateColor(NGUIStyle::TextPrimary));
 		auto* TitleSlot = Header->AddChildToHorizontalBox(Title);
 		TitleSlot->SetVerticalAlignment(VAlign_Center);
 		TitleSlot->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f));
 
 		SearchBox = WidgetTree->ConstructWidget<UEditableTextBox>();
 		SearchBox->SetHintText(LOCTEXT("SearchBlocks", "Search blocks..."));
+		NGUIStyle::StyleGlassSearchBox(SearchBox);
 		auto* SearchSlot = Header->AddChildToHorizontalBox(SearchBox);
 		SearchSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		SearchSlot->SetVerticalAlignment(VAlign_Center);
 		SearchSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
 
 		CloseButton = WidgetTree->ConstructWidget<UButton>();
+		NGUIStyle::StyleGlassButton(CloseButton, false, NGUIStyle::ButtonCornerRadius, FMargin(14.f, 6.f));
 		auto* CloseText = WidgetTree->ConstructWidget<UTextBlock>();
 		CloseText->SetText(LOCTEXT("Close", "Close"));
+		CloseText->SetFont(NGUIStyle::MakeFont(10, TEXT("Bold")));
+		CloseText->SetColorAndOpacity(FSlateColor(NGUIStyle::TextPrimary));
 		CloseButton->SetContent(CloseText);
 		Header->AddChildToHorizontalBox(CloseButton)->SetVerticalAlignment(VAlign_Center);
 
-		// Category tabs
 		auto* TabsBox = WidgetTree->ConstructWidget<UWrapBox>();
-		TabsBox->SetInnerSlotPadding(FVector2D(6.f, 4.f));
+		TabsBox->SetInnerSlotPadding(FVector2D(6.f, 6.f));
 		CategoryTabsBox = TabsBox;
 		MainColumn->AddChildToVerticalBox(TabsBox)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 
-		// Middle split: cards grid (left) + preview & quick actions (right)
 		auto* BodyRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 		auto* BodySlot = MainColumn->AddChildToVerticalBox(BodyRow);
 		BodySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -213,32 +233,34 @@ TSharedRef<SWidget> UNGBuildBlockPickerWidget::RebuildWidget()
 		ScrollSlot->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
 
 		auto* GridWrap = WidgetTree->ConstructWidget<UWrapBox>();
-		GridWrap->SetInnerSlotPadding(FVector2D(10.f, 10.f));
+		GridWrap->SetInnerSlotPadding(FVector2D(6.f, 6.f));
 		BlocksGrid = GridWrap;
 		BlocksScroll->AddChild(GridWrap);
 
 		EmptyText = WidgetTree->ConstructWidget<UTextBlock>();
 		EmptyText->SetText(LOCTEXT("NoBlocks", "No blocks match this filter"));
+		EmptyText->SetColorAndOpacity(FSlateColor(NGUIStyle::TextMuted));
 		EmptyText->SetVisibility(ESlateVisibility::Collapsed);
 		BlocksScroll->AddChild(EmptyText);
 
-		// Right sidebar: selected/hovered preview + R6-style quick actions
 		auto* SideSize = WidgetTree->ConstructWidget<USizeBox>();
 		SideSize->SetWidthOverride(236.f);
 		BodyRow->AddChildToHorizontalBox(SideSize);
 
 		auto* SideBorder = WidgetTree->ConstructWidget<UBorder>();
-		SideBorder->SetBrushColor(FLinearColor(0.035f, 0.055f, 0.075f, 0.92f));
-		SideBorder->SetPadding(FMargin(14.f, 12.f));
+		NGUIStyle::ApplyGlassBorder(SideBorder, NGUIStyle::SubPanelFill, NGUIStyle::BorderSubtle, NGUIStyle::CardCornerRadius, NGUIStyle::BorderThickness, FMargin(14.f, 12.f));
 		SideSize->SetContent(SideBorder);
 
 		auto* SideCol = WidgetTree->ConstructWidget<UVerticalBox>();
 		SideBorder->SetContent(SideCol);
 
+		auto* PreviewBox = WidgetTree->ConstructWidget<UBorder>();
+		NGUIStyle::ApplyGlassBorder(PreviewBox, NGUIStyle::CardFill, NGUIStyle::BorderSubtle, NGUIStyle::CardCornerRadius, NGUIStyle::BorderThickness, FMargin(6.f));
 		auto* PreviewFrame = WidgetTree->ConstructWidget<USizeBox>();
 		PreviewFrame->SetWidthOverride(168.f);
 		PreviewFrame->SetHeightOverride(168.f);
-		auto* PreviewFrameSlot = SideCol->AddChildToVerticalBox(PreviewFrame);
+		PreviewBox->SetContent(PreviewFrame);
+		auto* PreviewFrameSlot = SideCol->AddChildToVerticalBox(PreviewBox);
 		PreviewFrameSlot->SetHorizontalAlignment(HAlign_Center);
 		PreviewFrameSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 
@@ -246,14 +268,14 @@ TSharedRef<SWidget> UNGBuildBlockPickerWidget::RebuildWidget()
 		PreviewFrame->SetContent(PreviewIcon);
 
 		PreviewNameText = WidgetTree->ConstructWidget<UTextBlock>();
-		PreviewNameText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 13));
-		PreviewNameText->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.98f, 1.f)));
+		PreviewNameText->SetFont(NGUIStyle::MakeFont(13, TEXT("Bold")));
+		PreviewNameText->SetColorAndOpacity(FSlateColor(NGUIStyle::TextPrimary));
 		PreviewNameText->SetAutoWrapText(true);
 		SideCol->AddChildToVerticalBox(PreviewNameText)->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
 
 		PreviewDetailsText = WidgetTree->ConstructWidget<UTextBlock>();
-		PreviewDetailsText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 10));
-		PreviewDetailsText->SetColorAndOpacity(FSlateColor(FLinearColor(0.70f, 0.80f, 0.88f)));
+		PreviewDetailsText->SetFont(NGUIStyle::MakeFont(10, TEXT("Regular")));
+		PreviewDetailsText->SetColorAndOpacity(FSlateColor(NGUIStyle::TextSecondary));
 		PreviewDetailsText->SetAutoWrapText(true);
 		auto* DetailsSlot = SideCol->AddChildToVerticalBox(PreviewDetailsText);
 		DetailsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -261,8 +283,8 @@ TSharedRef<SWidget> UNGBuildBlockPickerWidget::RebuildWidget()
 
 		auto* ActionsLabel = WidgetTree->ConstructWidget<UTextBlock>();
 		ActionsLabel->SetText(LOCTEXT("QuickActions", "BUILD ACTIONS"));
-		ActionsLabel->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 10));
-		ActionsLabel->SetColorAndOpacity(FSlateColor(FLinearColor(0.55f, 0.72f, 0.82f)));
+		ActionsLabel->SetFont(NGUIStyle::MakeFont(10, TEXT("Bold")));
+		ActionsLabel->SetColorAndOpacity(FSlateColor(NGUIStyle::TextMuted));
 		SideCol->AddChildToVerticalBox(ActionsLabel)->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
 
 		auto* ActionsWrap = WidgetTree->ConstructWidget<UWrapBox>();
@@ -270,7 +292,6 @@ TSharedRef<SWidget> UNGBuildBlockPickerWidget::RebuildWidget()
 		QuickActionsBox = ActionsWrap;
 		SideCol->AddChildToVerticalBox(ActionsWrap);
 
-		// Bottom standalone hint bar
 		PickerHints = WidgetTree->ConstructWidget<UUIInputHintsWidget>();
 		MainColumn->AddChildToVerticalBox(PickerHints)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
 	}
@@ -340,6 +361,7 @@ void UNGBuildBlockPickerWidget::OpenPicker(UNGBuildComponent* InBuilding)
 	if (!Input) return;
 
 	Building = InBuilding;
+	ActiveCategory = NGBuildPreferences::Read(GetOwningLocalPlayer(), TEXT("Category"));
 	InputSubsystem = Input;
 	bIsOpen = true;
 	SetVisibility(ESlateVisibility::Visible);
@@ -355,9 +377,24 @@ void UNGBuildBlockPickerWidget::OpenPicker(UNGBuildComponent* InBuilding)
 	if (PickerPolicy.IsValid()) Input->ReleaseInputPolicy(PickerPolicy);
 	PickerPolicy = Input->AcquireInputPolicy(this, Policy);
 
-	if (BlocksGrid && BlocksGrid->GetChildrenCount() > 0 && Input->IsGamepad())
+	UWidget* FocusCard = nullptr;
+	if (BlocksGrid)
 	{
-		Input->SetWidgetToFocus(BlocksGrid->GetChildAt(0));
+		for (UWidget* Child : BlocksGrid->GetAllChildren())
+		{
+			const auto* Card = Cast<UNGBuildBlockCardWidget>(Child);
+			if (Card && Card->GetDefinition() == InBuilding->GetSelectedBlueprint())
+			{
+				FocusCard = Child;
+				if (BlocksScroll) BlocksScroll->ScrollWidgetIntoView(Child, false, EDescendantScrollDestination::Center);
+				break;
+			}
+		}
+		if (!FocusCard && BlocksGrid->GetChildrenCount()) FocusCard = BlocksGrid->GetChildAt(0);
+	}
+	if (FocusCard && Input->IsGamepad())
+	{
+		Input->SetWidgetToFocus(FocusCard);
 	}
 	else if (SearchBox)
 	{
@@ -420,10 +457,11 @@ void UNGBuildBlockPickerWidget::RebuildCategories()
 	{
 		auto* Tab = WidgetTree->ConstructWidget<UNGBuildActionButton>();
 		const bool bActive = (Cat == ActiveCategory);
-		Tab->SetBackgroundColor(bActive ? FLinearColor(0.14f, 0.36f, 0.42f, 1.f) : FLinearColor(0.07f, 0.10f, 0.14f, 0.95f));
+		NGUIStyle::StyleGlassButton(Tab, bActive, NGUIStyle::ButtonCornerRadius, FMargin(12.f, 5.f));
 		auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
 		Label->SetText(FText::FromString(Cat));
-		Label->SetFont(FCoreStyle::GetDefaultFontStyle(bActive ? TEXT("Bold") : TEXT("Regular"), 10));
+		Label->SetFont(NGUIStyle::MakeFont(10, bActive ? TEXT("Bold") : TEXT("Regular")));
+		Label->SetColorAndOpacity(FSlateColor(bActive ? NGUIStyle::TextPrimary : NGUIStyle::TextSecondary));
 		Tab->SetContent(Label);
 		Tab->BindAction(FSimpleDelegate::CreateUObject(this, &ThisClass::SelectCategory, Cat));
 		CategoryTabsBox->AddChild(Tab);
@@ -486,10 +524,11 @@ void UNGBuildBlockPickerWidget::RebuildQuickActions()
 	auto AddQuickButton = [this](const FText& Label, FSimpleDelegate Callback)
 	{
 		auto* Btn = WidgetTree->ConstructWidget<UNGBuildActionButton>();
-		Btn->SetBackgroundColor(FLinearColor(0.08f, 0.13f, 0.18f, 0.96f));
+		NGUIStyle::StyleGlassButton(Btn, false, NGUIStyle::ButtonCornerRadius, FMargin(10.f, 5.f));
 		auto* Text = WidgetTree->ConstructWidget<UTextBlock>();
 		Text->SetText(Label);
-		Text->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 10));
+		Text->SetFont(NGUIStyle::MakeFont(10, TEXT("Regular")));
+		Text->SetColorAndOpacity(FSlateColor(NGUIStyle::TextPrimary));
 		Btn->SetContent(Text);
 		Btn->BindAction(MoveTemp(Callback));
 		QuickActionsBox->AddChild(Btn);
@@ -522,12 +561,15 @@ void UNGBuildBlockPickerWidget::RebuildQuickActions()
 		if (auto* Comp = Building.Get()) Comp->Execute(ENGBuildAction::Undo);
 	}));
 
-	AddQuickButton(LOCTEXT("DemolishBtn", "Demolish"), FSimpleDelegate::CreateWeakLambda(this, [this]()
+	const FText DemolishLabel = Source->IsDemolishMode()
+		? LOCTEXT("DemolishModeOffBtn", "Build Mode")
+		: LOCTEXT("DemolishModeOnBtn", "Demolish Mode");
+	AddQuickButton(DemolishLabel, FSimpleDelegate::CreateWeakLambda(this, [this]()
 	{
 		if (auto* Comp = Building.Get())
 		{
+			Comp->ToggleDemolishMode();
 			ClosePicker();
-			Comp->RequestDemolish();
 		}
 	}));
 }
@@ -545,13 +587,18 @@ void UNGBuildBlockPickerWidget::UpdatePreview(const UNGBuildDefinition* Definiti
 		{
 			const FBox Bounds = Definition->GetBounds();
 			const FVector Size = Bounds.IsValid ? Bounds.GetSize() : FVector::ZeroVector;
+			const FText Cost = Definition->FormatCostText();
+			const bool bAffordable = !Building.IsValid() || Building->CanAffordBlueprint(Definition);
 			PreviewDetailsText->SetText(FText::Format(
-				LOCTEXT("PreviewDetails", "Category: {0}\nSize: {1} x {2} x {3} cm\nWeight: {4}   Max Load: {5}/{6}"),
+				LOCTEXT("PreviewDetails", "Category: {0}\nSize: {1} x {2} x {3} cm\nHP: {4}   Weight: {5}   Load: {6}/{7}\nCost: {8}{9}"),
 				Definition->Category.IsEmpty() ? LOCTEXT("GeneralCat", "General") : Definition->Category,
 				FMath::RoundToInt(Size.X), FMath::RoundToInt(Size.Y), FMath::RoundToInt(Size.Z),
+				FMath::RoundToInt(Definition->MaxHealth),
 				FText::AsNumber(Definition->BlockWeight),
 				FText::AsNumber(Definition->BlockMaxHorizontalLoad),
-				FText::AsNumber(Definition->BlockMaxVerticalLoad)));
+				FText::AsNumber(Definition->BlockMaxVerticalLoad),
+				Cost.IsEmpty() ? LOCTEXT("FreeCost", "Free") : Cost,
+				bAffordable ? FText::GetEmpty() : LOCTEXT("InsufficientCost", " (Not enough)")));
 		}
 		else
 		{
@@ -571,6 +618,7 @@ void UNGBuildBlockPickerWidget::UpdatePreview(const UNGBuildDefinition* Definiti
 void UNGBuildBlockPickerWidget::SelectCategory(FString Category)
 {
 	ActiveCategory = Category;
+	NGBuildPreferences::Remember(GetOwningLocalPlayer(), TEXT("Category"), ActiveCategory);
 	RebuildCategories();
 	RebuildCards();
 }
@@ -587,6 +635,7 @@ void UNGBuildBlockPickerWidget::SelectBlock(const UNGBuildDefinition* Definition
 {
 	if (auto* Source = Building.Get(); Source && Definition)
 	{
+		Source->SetDemolishMode(false);
 		Source->ChooseBlueprint(Definition);
 	}
 	ClosePicker();

@@ -20,6 +20,8 @@ public:
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 	UPROPERTY(EditDefaultsOnly, Category="NEXTGENONE|Respawn", meta=(ClampMin="0.1")) float RespawnDelay = 3.f;
 	UPROPERTY(EditDefaultsOnly, Category="NEXTGENONE|Respawn", meta=(ClampMin="1")) float CorpseLifetime = 15.f;
+	UPROPERTY(EditDefaultsOnly, Category="NEXTGENONE|Team") FName DefaultPlayerTeamName = TEXT("Players");
+	FName GetDefaultPlayerTeamName() const { return DefaultPlayerTeamName; }
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category="NEXTGENONE|Respawn")

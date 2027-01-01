@@ -48,7 +48,7 @@ public:
 
 	bool Start(UEnhancedInputLocalPlayerSubsystem& Input, UInputAction& Action, const FInputActionValue& Value)
 	{
-		if (ActiveAction.IsValid() || Input.GetContinuouslyInjectedInputs().Contains(&Action)) return false;
+		if (ActiveAction.IsValid() || Input.HasContinuousInputInjectionForAction(&Action)) return false;
 		Subsystem = &Input;
 		ActiveAction = &Action;
 		Input.StartContinuousInputInjectionForAction(&Action, Value, {}, {});
@@ -178,7 +178,7 @@ public:
 			return false;
 		}
 
-		if (Enhanced->GetContinuouslyInjectedInputs().Contains(Move))
+		if (Enhanced->HasContinuousInputInjectionForAction(Move))
 			return Fail(TEXT("Continuous movement injection was not removed."));
 		if (Speed <= IdleSpeedCmPerSecond && ActionMagnitude <= 0.01)
 		{

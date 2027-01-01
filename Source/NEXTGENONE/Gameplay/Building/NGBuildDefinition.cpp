@@ -1,14 +1,8 @@
 #include "Gameplay/Building/NGBuildDefinition.h"
-#include "Engine/StaticMesh.h"
-
-UStaticMesh* FNGBuildPart::ResolveMesh() const
-{
-	return Mesh ? Mesh.Get() : StreamedMesh.LoadSynchronous();
-}
 
 bool UNGBuildDefinition::IsUsable() const
 {
-	if (Parts.IsEmpty() || Parts.Num() > 32) return false;
+	if (Parts.IsEmpty() || Parts.Num() > 128) return false;
 	for (const FNGBuildPart& Part : Parts)
 	{
 		if ((!Part.Mesh && Part.StreamedMesh.IsNull()) || Part.Transform.ContainsNaN()
@@ -28,4 +22,21 @@ FBox UNGBuildDefinition::GetBounds() const
 		Bounds += Mesh->GetBoundingBox().TransformBy(Part.Transform);
 	}
 	return Bounds;
+}
+
+FText UNGBuildDefinition::FormatCostText() const
+{
+	if (BuildCost.IsEmpty()) return FText::GetEmpty();
+	TArray<FString> Items;
+	Items.Reserve(BuildCost.Num());
+	for (const FNGBuildCostEntry& Entry : BuildCost)
+	{
+		if (!Entry.ItemClass || Entry.Count <= 0) continue;
+		const UNGInventoryItemDefinition* DefaultItem = Entry.ItemClass->GetDefaultObject<UNGInventoryItemDefinition>();
+		const FString Name = DefaultItem && !DefaultItem->DisplayName.IsEmpty()
+			? DefaultItem->DisplayName.ToString()
+			: Entry.ItemClass->GetName();
+		Items.Add(FString::Printf(TEXT("%s x%d"), *Name, Entry.Count));
+	}
+	return FText::FromString(FString::Join(Items, TEXT(", ")));
 }
