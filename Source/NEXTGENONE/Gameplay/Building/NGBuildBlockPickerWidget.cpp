@@ -20,6 +20,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Gameplay/Building/NGBuildComponent.h"
 #include "Gameplay/Building/NGBuildDefinition.h"
+#include "Gameplay/Building/NGBuildPreferences.h"
 #include "Gameplay/Building/NGBuildIconRenderer.h"
 #include "Input/PlayerInputSubsystem.h"
 #include "Style/NGUIStyle.h"
@@ -360,6 +361,7 @@ void UNGBuildBlockPickerWidget::OpenPicker(UNGBuildComponent* InBuilding)
 	if (!Input) return;
 
 	Building = InBuilding;
+	ActiveCategory = NGBuildPreferences::Read(GetOwningLocalPlayer(), TEXT("Category"));
 	InputSubsystem = Input;
 	bIsOpen = true;
 	SetVisibility(ESlateVisibility::Visible);
@@ -375,9 +377,24 @@ void UNGBuildBlockPickerWidget::OpenPicker(UNGBuildComponent* InBuilding)
 	if (PickerPolicy.IsValid()) Input->ReleaseInputPolicy(PickerPolicy);
 	PickerPolicy = Input->AcquireInputPolicy(this, Policy);
 
-	if (BlocksGrid && BlocksGrid->GetChildrenCount() > 0 && Input->IsGamepad())
+	UWidget* FocusCard = nullptr;
+	if (BlocksGrid)
 	{
-		Input->SetWidgetToFocus(BlocksGrid->GetChildAt(0));
+		for (UWidget* Child : BlocksGrid->GetAllChildren())
+		{
+			const auto* Card = Cast<UNGBuildBlockCardWidget>(Child);
+			if (Card && Card->GetDefinition() == InBuilding->GetSelectedBlueprint())
+			{
+				FocusCard = Child;
+				if (BlocksScroll) BlocksScroll->ScrollWidgetIntoView(Child, false, EDescendantScrollDestination::Center);
+				break;
+			}
+		}
+		if (!FocusCard && BlocksGrid->GetChildrenCount()) FocusCard = BlocksGrid->GetChildAt(0);
+	}
+	if (FocusCard && Input->IsGamepad())
+	{
+		Input->SetWidgetToFocus(FocusCard);
 	}
 	else if (SearchBox)
 	{
@@ -601,6 +618,7 @@ void UNGBuildBlockPickerWidget::UpdatePreview(const UNGBuildDefinition* Definiti
 void UNGBuildBlockPickerWidget::SelectCategory(FString Category)
 {
 	ActiveCategory = Category;
+	NGBuildPreferences::Remember(GetOwningLocalPlayer(), TEXT("Category"), ActiveCategory);
 	RebuildCategories();
 	RebuildCards();
 }

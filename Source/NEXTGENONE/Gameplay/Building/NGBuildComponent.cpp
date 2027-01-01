@@ -1,5 +1,6 @@
 #include "Gameplay/Building/NGBuildComponent.h"
 #include "Gameplay/Building/NGBuildDefinition.h"
+#include "Gameplay/Building/NGBuildPreferences.h"
 #include "Gameplay/Building/NGBuildPlacement.h"
 #include "Gameplay/Building/NGBuiltStructure.h"
 #include "Gameplay/Interaction/NGItemPickup.h"
@@ -530,7 +531,15 @@ void UNGBuildComponent::OnRep_State()
 		ClearPreview();
 		RotationOffset = 0;
 	}
-	else if (PreviewDefinition.Get() != State.Blueprint) ResetBrush();
+	else if (PreviewDefinition.Get() != State.Blueprint)
+	{
+		ResetBrush();
+		if (InputSubsystem.IsValid() && State.Blueprint)
+		{
+			const auto* PC = Cast<APlayerController>(CastChecked<APawn>(GetOwner())->GetController());
+			if (PC) NGBuildPreferences::Remember(PC->GetLocalPlayer(), TEXT("Block"), State.Blueprint->GetPathName());
+		}
+	}
 	RefreshMappingContext();
 	CastChecked<ANextgenoneCharacter>(GetOwner())->ApplyCombatPresentation();
 	OnBuildStateChanged.Broadcast();
@@ -546,6 +555,17 @@ void UNGBuildComponent::RefreshMappingContext()
 	if (auto* Previous = InputSubsystem.Get()) Previous->ReleaseMappingContext(MappingHandle);
 	InputSubsystem = Desired;
 	MappingHandle = Desired ? Desired->AcquireMappingContext(this, BuildMappingContext, 50, true) : FGuid();
+	if (!Desired) return;
+	const FString LastBlock = NGBuildPreferences::Read(Player, TEXT("Block"));
+	if (LastBlock.IsEmpty() || (State.Blueprint && State.Blueprint->GetPathName() == LastBlock)) return;
+	for (const UNGBuildDefinition* Entry : GetAvailableBlueprints())
+	{
+		if (Entry->GetPathName() == LastBlock)
+		{
+			ChooseBlueprint(Entry);
+			break;
+		}
+	}
 }
 
 void UNGBuildComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
