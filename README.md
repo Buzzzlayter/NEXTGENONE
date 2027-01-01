@@ -145,7 +145,7 @@
 ## Правила и документация
 
 - [AGENTS.md](AGENTS.md) — индекс архитектурных документов модулей.
-- [Docs/WorkingAgreement.md](Docs/WorkingAgreement.md) — общие правила разработки, сборки, работы с кодом, C++/Blueprint и Git.
+- [AGENTS.md](AGENTS.md) — общие правила разработки, сборки, работы с кодом, C++/Blueprint и Git.
 - Подробная документация по подсистемам находится в папке [Docs/](Docs/):
   - **Геймплей**: `Docs/Gameplay/` (баллистика, экипировка, инвентарь, интеракция, ввод, Character FSM, настройка ботов и EQS, респавн).
   - **Сеть**: `Docs/Networking/` ([ALSAuthority.md](Docs/Networking/ALSAuthority.md), [DedicatedServer.md](Docs/Networking/DedicatedServer.md)).
