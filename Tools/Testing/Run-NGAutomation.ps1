@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 
 $suiteFilters = @{
     All       = 'StartsWith:NextGenOne+StartsWith:GCFSM+StartsWith:UIModule.HFSM'
-    Runtime   = 'StartsWith:NextGenOne.GAS+StartsWith:NextGenOne.Inventory+StartsWith:NextGenOne.Combat+StartsWith:GCFSM+StartsWith:UIModule.HFSM'
+    Runtime   = 'StartsWith:NextGenOne.GAS+StartsWith:NextGenOne.Inventory+StartsWith:NextGenOne.Combat+StartsWith:NextGenOne.Building+StartsWith:GCFSM+StartsWith:UIModule.HFSM'
     GAS       = 'StartsWith:NextGenOne.GAS+StartsWith:NextGenOne.Network.GAS'
     Inventory = 'StartsWith:NextGenOne.Inventory'
     Combat    = 'StartsWith:NextGenOne.Combat'
