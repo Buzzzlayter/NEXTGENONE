@@ -162,7 +162,7 @@ namespace
 			if (!Source || !Image || !Region.bIsValid) return {};
 			const FVector2D UV = Source->WorldToMapUV(Position);
 			if (!Region.IsInsideOrOn(UV)) return {};
-			const FGeometry& ImageGeo = Image->GetCachedGeometry();
+			const FGeometry& ImageGeo = Image->GetPaintSpaceGeometry();
 			const FVector2D Pixel = (UV - Region.Min) / Region.GetSize() * ImageGeo.GetLocalSize();
 			return FVector2D(Geo.AbsoluteToLocal(ImageGeo.LocalToAbsolute(Pixel)));
 		}
@@ -259,7 +259,7 @@ namespace
 				}
 				return FReply::Handled();
 			}
-			for (const FMarkerCard& Card : LayoutCards(Geo))
+			for (const FMarkerCard& Card : LayoutCards(GetPaintSpaceGeometry()))
 			{
 				if (!Card.Bounds.IsInside(Cursor) || !Card.Body->Actor->IsA<ANGPlayableAsteroid>()) continue;
 				if (!bPending) SelectPort(*Card.Body);
