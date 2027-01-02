@@ -313,10 +313,13 @@ bool UNGBuildComponent::CanAffordBlueprint(const UNGBuildDefinition* Blueprint) 
 	if (Blueprint->BuildCost.IsEmpty()) return true;
 	const UNGInventoryManagerComponent* Inv = Inventory.Get();
 	if (!Inv) return false;
+	TMap<TSubclassOf<UNGInventoryItemDefinition>, int64> RequiredCounts;
 	for (const FNGBuildCostEntry& Entry : Blueprint->BuildCost)
 	{
 		if (!Entry.ItemClass || Entry.Count <= 0) continue;
-		if (Inv->GetTotalItemCountByDefinition(Entry.ItemClass) < Entry.Count) return false;
+		int64& Required = RequiredCounts.FindOrAdd(Entry.ItemClass);
+		Required += Entry.Count;
+		if (Inv->GetTotalItemCountByDefinition(Entry.ItemClass) < Required) return false;
 	}
 	return true;
 }
