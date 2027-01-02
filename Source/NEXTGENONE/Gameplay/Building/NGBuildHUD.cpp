@@ -16,6 +16,7 @@
 #include "Gameplay/Building/NGBuildBlockPickerWidget.h"
 #include "Gameplay/Building/NGBuildComponent.h"
 #include "Gameplay/Building/NGBuildDefinition.h"
+#include "Gameplay/Building/NGBuildSurface.h"
 #include "Gameplay/Building/NGBuildIconRenderer.h"
 #include "Gameplay/Building/NGBuildTags.h"
 #include "Gameplay/Building/NGBuiltStructure.h"
@@ -231,6 +232,7 @@ void UNGBuildPanel::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	if (LastDefinition.Get() != Definition)
 	{
 		LastDefinition = Definition;
+		LastSnap = FIntPoint(-1, -1);
 		if (SelectedBlockIcon && Definition)
 		{
 			if (UNGBuildIconRenderer* Renderer = UNGBuildIconRenderer::Get(this))
@@ -258,16 +260,26 @@ void UNGBuildPanel::NativeTick(const FGeometry& Geometry, float DeltaTime)
 		else PlacementText->SetText(LOCTEXT("Blocked", "Placement unavailable"));
 	}
 
-	const FIntVector4 Brush(Builder->GetRotationDegrees(), Builder->GetRotationStep(), Builder->GetDepthSteps() * 10,
+	const FIntVector4 Brush(Builder->GetRotationDegrees(), Builder->GetRotationStep(), -Builder->GetDepthSteps() * 10,
 		FMath::RoundToInt(Builder->GetStability() * 100.f));
-	const FIntPoint Snap(Builder->GetCandidateIndex(), Builder->IsSnappingEnabled() ? Builder->GetCandidateCount() : -1);
+	const ENGBuildPlacementMode Mode = Definition ? Definition->PlacementMode : ENGBuildPlacementMode::Auto;
+	const int32 SnapCountDisplay = Mode == ENGBuildPlacementMode::SurfaceProp ? -2
+		: (Builder->IsSnappingEnabled() ? Builder->GetCandidateCount() : -1);
+	const FIntPoint Snap(Builder->GetCandidateIndex(), SnapCountDisplay);
 	if (BrushText && (LastBrush != Brush || LastSnap != Snap))
 	{
 		LastBrush = Brush;
 		LastSnap = Snap;
-		const FText SnapState = Snap.Y < 0 ? LOCTEXT("SnapOff", "Snap off") : Snap.Y == 0 ? LOCTEXT("SnapOn", "Snap on")
+		const FText SnapState = Snap.Y == -2 ? LOCTEXT("SnapDecor", "Free (Decor)")
+			: Snap.Y < 0 ? LOCTEXT("SnapOff", "Snap off")
+			: Snap.Y == 0 ? (Mode == ENGBuildPlacementMode::SlotAttachment ? LOCTEXT("SnapSlot", "Slot snap")
+				: Mode == ENGBuildPlacementMode::GridModule ? LOCTEXT("SnapPort", "Port snap")
+				: LOCTEXT("SnapOn", "Snap on"))
 			: FText::Format(LOCTEXT("SnapTarget", "Snap {0}/{1}"), Snap.X + 1, Snap.Y);
-		BrushText->SetText(FText::Format(LOCTEXT("Brush", "{0}    {1}°    Step {2}°    Depth {3}%    Stability {4}%"),
+		const FText BrushFormat = Definition && NGBuildSurface::IsLargeAssembly(*Definition)
+			? LOCTEXT("AssemblyBrush", "{0}    {1}°    Step {2}°    Offset {3} cm    Stability {4}%")
+			: LOCTEXT("Brush", "{0}    {1}°    Step {2}°    Offset {3}%    Stability {4}%");
+		BrushText->SetText(FText::Format(BrushFormat,
 			SnapState, Brush.X, Brush.Y, Brush.Z, Brush.W));
 	}
 }

@@ -95,15 +95,15 @@ void ANGBuiltStructure::UpdatePlanetNavObstacle(bool bRegister)
 
 void ANGBuiltStructure::RebuildMeshes()
 {
-	for (UStaticMeshComponent* Mesh : Meshes) Mesh->DestroyComponent();
-	Meshes.Reset();
-	if (!Definition || !Definition->IsUsable()) return;
+	if (!Meshes.IsEmpty() || !Definition || !Definition->IsUsable()) return;
 
-	for (const FNGBuildPart& Part : Definition->Parts)
+	for (int32 PartIndex = 0; PartIndex < Definition->Parts.Num(); ++PartIndex)
 	{
+		const FNGBuildPart& Part = Definition->Parts[PartIndex];
 		auto* StaticMesh = Part.ResolveMesh();
 		if (!StaticMesh) continue;
-		auto* Mesh = NewObject<UStaticMeshComponent>(this);
+		auto* Mesh = NewObject<UStaticMeshComponent>(this, FName(TEXT("BuildPart"), PartIndex + 1));
+		Mesh->SetNetAddressable();
 		Mesh->SetStaticMesh(StaticMesh);
 		Mesh->SetupAttachment(GetRootComponent());
 		Mesh->SetRelativeTransform(Part.Transform);
@@ -111,6 +111,30 @@ void ANGBuiltStructure::RebuildMeshes()
 		Mesh->SetGenerateOverlapEvents(false);
 		Mesh->RegisterComponent();
 		Meshes.Add(Mesh);
+	}
+
+	if (Definition->bGenerateSupportLegs && GetWorld())
+	{
+		if (UStaticMesh* LegMesh = Definition->SupportLegMesh.LoadSynchronous())
+		{
+			const FBox LegBox = LegMesh->GetBoundingBox();
+			TArray<FNGSupportLeg> Legs;
+			FNGBuildPlacement::ComputeSupportLegs(*GetWorld(), *Definition, GetActorTransform(), this, Legs);
+			for (const FNGSupportLeg& Leg : Legs)
+			{
+				const FVector Offset = GetActorTransform().InverseTransformPosition(Leg.TopWorld) - Definition->GetBounds().GetCenter();
+				const int32 Corner = (Offset.X > 0. ? 1 : 0) | (Offset.Y > 0. ? 2 : 0);
+				auto* LegComp = NewObject<UStaticMeshComponent>(this, FName(TEXT("SupportLeg"), Corner + 1));
+				LegComp->SetNetAddressable();
+				LegComp->SetStaticMesh(LegMesh);
+				LegComp->SetupAttachment(GetRootComponent());
+				LegComp->SetWorldTransform(Leg.GetMeshTransform(LegBox));
+				LegComp->SetCollisionProfileName(TEXT("BlockAll"));
+				LegComp->SetGenerateOverlapEvents(false);
+				LegComp->RegisterComponent();
+				Meshes.Add(LegComp);
+			}
+		}
 	}
 	UpdatePlanetNavObstacle(true);
 }

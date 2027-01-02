@@ -70,7 +70,7 @@ public:
 	int32 GetRotationDegrees() const { return ((State.QuarterTurns * 6 + RotationOffset) % 24) * 15; }
 	float GetStability() const { return Stability; }
 	int32 GetCandidateCount() const { return CandidateCount; }
-	bool IsSnappingEnabled() const { return bSnap; }
+	bool IsSnappingEnabled() const;
 	void RequestPlace(bool bRepeat = false);
 	void RequestDemolish();
 	void EndPlacement();
@@ -111,7 +111,7 @@ private:
 	void RefreshMappingContext();
 	void ClearPreview();
 	void ClearDemolishTarget();
-	void UpdatePreview();
+	void UpdatePreview(float DeltaTime = 0.f);
 	void UpdateDemolishPreview();
 	UFUNCTION() void InventoryChanged();
 	UFUNCTION() void OnRep_State();
@@ -124,6 +124,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category=Building) TObjectPtr<UInputMappingContext> BuildMappingContext;
 	UPROPERTY(ReplicatedUsing=OnRep_State) FNGBuildState State;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PreviewMeshes;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PreviewLegMeshes;
 	UPROPERTY(Transient) TObjectPtr<USceneComponent> PreviewRoot;
 	TWeakObjectPtr<ANGBuiltStructure> DemolishTarget;
 	bool bDemolishMode = false;
@@ -136,6 +137,7 @@ private:
 	FNGBuildCommand PreviewCommand;
 	TWeakObjectPtr<ANGBuiltStructure> FastAnchor;
 	TWeakObjectPtr<ANGBuiltStructure> CandidateTarget;
+	FTransform SmoothedPreviewTransform = FTransform::Identity;
 	FNGBuildSnapAnchor SnapAnchor;
 	float Stability = 0.f;
 	int32 RotationStep = 15;
@@ -147,6 +149,8 @@ private:
 	bool bSnap = true;
 	bool bHolding = false;
 	bool bPendingPlacement = false;
+	bool bHasSmoothedPreview = false;
+	bool bHasLastSnap = false;
 	double NextServerAction = 0.;
 	bool bValidPlacement = false;
 };

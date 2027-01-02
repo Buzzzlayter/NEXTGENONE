@@ -534,19 +534,23 @@ void UNGBuildBlockPickerWidget::RebuildQuickActions()
 		QuickActionsBox->AddChild(Btn);
 	};
 
-	const FText SnapLabel = Source->IsSnappingEnabled()
-		? LOCTEXT("SnapOnBtn", "Snap: ON")
-		: LOCTEXT("SnapOffBtn", "Snap: OFF");
-	AddQuickButton(SnapLabel, FSimpleDelegate::CreateWeakLambda(this, [this]()
+	const UNGBuildDefinition* Selected = Source->GetSelectedBlueprint();
+	if (Selected && Selected->CanToggleSnap())
 	{
-		if (auto* Comp = Building.Get())
+		const FText SnapLabel = Source->IsSnappingEnabled()
+			? LOCTEXT("SnapOnBtn", "Snap: ON")
+			: LOCTEXT("SnapOffBtn", "Snap: OFF");
+		AddQuickButton(SnapLabel, FSimpleDelegate::CreateWeakLambda(this, [this]()
 		{
-			Comp->ToggleSnapping();
-			RebuildQuickActions();
-		}
-	}));
+			if (auto* Comp = Building.Get())
+			{
+				Comp->ToggleSnapping();
+				RebuildQuickActions();
+			}
+		}));
+	}
 
-	AddQuickButton(FText::Format(LOCTEXT("StepBtn", "Step: {0}°"), Source->GetRotationStep()),
+	AddQuickButton(FText::Format(LOCTEXT("StepBtn", "Step: {0}В°"), Source->GetRotationStep()),
 		FSimpleDelegate::CreateWeakLambda(this, [this]()
 		{
 			if (auto* Comp = Building.Get())

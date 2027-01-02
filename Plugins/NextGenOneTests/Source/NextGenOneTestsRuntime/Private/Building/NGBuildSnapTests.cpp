@@ -38,7 +38,9 @@ bool FNGBuildRotationAnchorTest::RunTest(const FString& Parameters)
 
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildSurface.h"
+#include "Gameplay/Building/NGBuildPlacement.h"
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGSetGroundTest, "NextGenOne.Building.Sets.Support",
@@ -60,12 +62,77 @@ bool FNGSetGroundTest::RunTest(const FString& Parameters)
 	for (const FVector& Up : {FVector::UpVector, FVector::RightVector})
 	{
 		const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Up);
+		const FBox Bounds = Set->GetBounds();
+		const FVector Foot(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bottom);
+		const FVector Forward = Rotation.GetAxisX();
+		const FVector Player = Up * 90.;
+		const double Limit = Bounds.GetExtent().X + 50.;
+		for (const double Distance : {Limit - 100., Limit, Limit + 300.})
+		{
+			const FTransform Aimed = NGBuildSurface::AimAssembly(Bounds, Rotation, Forward * Distance, Player, 50.);
+			TestTrue(TEXT("Center follows aim beyond player clearance"),
+				Aimed.TransformPosition(Foot).Equals(Forward * FMath::Max(Distance, Limit), .01));
+		}
 		Ground->SetActorTransform(FTransform(Rotation, -Up * 50.));
 		FTransform Pose(Rotation, Up * (300. - Bottom));
 		TestTrue(TEXT("Support below shifted footprint"), NGBuildSurface::Settle(*Surface, *Set, Pose, 900., .75));
 		TestTrue(TEXT("Base reaches ground along local gravity"), FMath::IsNearlyEqual((Pose.GetLocation() | Up) + Bottom, .75, .1));
+		const FQuat Slope = Rotation * FQuat(FVector::RightVector, FMath::DegreesToRadians(12.));
+		Ground->SetActorTransform(FTransform(Slope, -Slope.GetAxisZ() * 50.));
+		Pose = NGBuildSurface::AimAssembly(Bounds, Rotation, FVector::ZeroVector, -Forward * (Limit + 50.), 50.);
+		TestTrue(TEXT("Habitat settles on slope"), NGBuildSurface::Settle(*Surface, *Set, Pose, 2600., .75));
+		TestTrue(TEXT("Slope keeps assembly level"), Pose.GetUnitAxis(EAxis::Z).Equals(Up, .001));
+		TestTrue(TEXT("Settlement preserves aim"), FVector::VectorPlaneProject(Pose.TransformPosition(Foot), Up).IsNearlyZero(.01));
 		Pose.AddToTranslation(FVector::ForwardVector * 6000.);
 		TestFalse(TEXT("Reject empty space beyond ledge"), NGBuildSurface::Settle(*Surface, *Set, Pose, 900., .75));
+	}
+	AddInfo(TEXT("Habitat aim and 12-degree slope checks executed for both gravity axes"));
+	const auto* Deck = LoadObject<UNGBuildDefinition>(nullptr, TEXT("/Game/Gameplay/Building/DA_Build_Platform.DA_Build_Platform"));
+	if (TestNotNull(TEXT("Platform"), Deck) && TestEqual(TEXT("Deck and two rails"), Deck->Parts.Num(), 3))
+	{
+		TestTrue(TEXT("Deck uses floor edge snapping"), Deck->IsFloorPanel());
+		if (Deck->bGenerateSupportLegs)
+			TestNotNull(TEXT("Deck supports have a mesh"), Deck->SupportLegMesh.LoadSynchronous());
+		const FBox Bounds = Deck->GetBounds();
+		auto* Support = NewObject<UStaticMeshComponent>(Ground);
+		Support->SetCollisionProfileName(TEXT("BlockAll"));
+		const FCollisionShape Probe = FCollisionShape::MakeBox(Bounds.GetExtent() * FVector(.95, .95, .85));
+		FCollisionQueryParams RailQuery;
+		RailQuery.AddIgnoredComponent(Surface);
+		const auto HitsRail = [&](const FVector& Center, const FQuat& Orientation)
+		{
+			return World->OverlapAnyTestByObjectType(Center, Orientation,
+				FCollisionObjectQueryParams(ECC_WorldStatic), Probe, RailQuery);
+		};
+		for (int32 Index = 1; Index < Deck->Parts.Num(); ++Index)
+		{
+			const FNGBuildPart& Rail = Deck->Parts[Index];
+			UStaticMesh* Mesh = Rail.ResolveMesh();
+			if (!TestNotNull(TEXT("Rail mesh"), Mesh)) continue;
+			Support->SetStaticMesh(Mesh);
+			Support->RegisterComponent();
+			const FBox RailBox = Mesh->GetBoundingBox().TransformBy(Rail.Transform);
+			TestTrue(TEXT("Horizontal rail below deck"), RailBox.GetSize().Y > 10. * RailBox.GetSize().Z
+				&& RailBox.GetCenter().Z < Bounds.GetCenter().Z);
+			for (const double Yaw : {0., 45., 90.})
+			{
+				const FQuat Rotation = FRotator(3., Yaw, -2.).Quaternion();
+				const FTransform Frame(Rotation, -Rotation.RotateVector(Bounds.GetCenter()));
+				Support->SetWorldTransform(Rail.Transform * Frame);
+				TestTrue(TEXT("Probe detects rail"), HitsRail(Frame.TransformPosition(RailBox.GetCenter()), Rotation));
+				for (const FVector Offset : {FVector(Bounds.GetSize().X, 0., 0.), FVector(0., Bounds.GetSize().Y, 0.)})
+				{
+					for (const double Side : {-1., 1.})
+						TestFalse(TEXT("Rail leaves adjacent deck clear"), HitsRail(Rotation.RotateVector(Offset * Side), Rotation));
+				}
+			}
+			Support->UnregisterComponent();
+		}
+		const FQuat Slope(FVector::RightVector, FMath::DegreesToRadians(12.));
+		Ground->SetActorTransform(FTransform(Slope, -Slope.GetAxisZ() * 50.));
+		FTransform DeckPose(FQuat::Identity, -Bounds.GetCenter());
+		TestTrue(TEXT("Deck with rails settles on slope"), NGBuildSurface::Settle(*Surface, *Deck, DeckPose, 900., .75));
+		AddInfo(TEXT("Checked horizontal rails on slope and all four edges at 0, 45 and 90 degrees"));
 	}
 	World->DestroyWorld(false);
 	return true;
@@ -76,6 +143,23 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGOverviewSetsTest, "NextGenOne.Building.Sets.
 
 bool FNGOverviewSetsTest::RunTest(const FString& Parameters)
 {
+	auto* Definition = NewObject<UNGBuildDefinition>();
+	for (const auto Mode : {ENGBuildPlacementMode::Auto, ENGBuildPlacementMode::GridModule})
+	{
+		Definition->PlacementMode = Mode;
+		TestTrue(TEXT("Blocks allow switching"), Definition->CanToggleSnap());
+		TestTrue(TEXT("Blocks snap when enabled"), Definition->UsesSnap(true));
+		TestFalse(TEXT("Blocks allow free placement"), Definition->UsesSnap(false));
+	}
+	Definition->PlacementMode = ENGBuildPlacementMode::SurfaceProp;
+	TestFalse(TEXT("Decor cannot toggle snap"), Definition->CanToggleSnap());
+	TestFalse(TEXT("Decor ignores enabled snap"), Definition->UsesSnap(true));
+	TestFalse(TEXT("Decor stays free"), Definition->UsesSnap(false));
+	Definition->PlacementMode = ENGBuildPlacementMode::SlotAttachment;
+	TestFalse(TEXT("Attachments cannot toggle snap"), Definition->CanToggleSnap());
+	TestTrue(TEXT("Attachments require slots"), Definition->UsesSnap(true));
+	TestTrue(TEXT("Attachments ignore disabled snap"), Definition->UsesSnap(false));
+	AddInfo(TEXT("Checked snap settings for all four placement modes"));
 	const TMap<FString, int32> Sets{
 		{TEXT("WallBay"), 3}, {TEXT("CornerBay"), 4}, {TEXT("BridgeBay"), 4}, {TEXT("DoorCorner"), 3},
 		{TEXT("Habitat"), 66}, {TEXT("Station"), 101}, {TEXT("Hangar"), 111}, {TEXT("Outpost"), 51}};
@@ -192,6 +276,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGBuildSnapResponsivenessTest, "NextGenOne.Bui
 
 bool FNGBuildSnapResponsivenessTest::RunTest(const FString& Parameters)
 {
+	FNGBuildPlacement Placement;
+	Placement.bSnapped = true;
+	Placement.Transform = FTransform(FRotator(0., 90., 0.), FVector(280., 0., 0.));
+	const FTransform Start = FTransform::Identity;
+	const FTransform Step = Placement.PreviewPose(Start, true, 18.f, 1.f / 60.f);
+	TestTrue(TEXT("Adjacent snap interpolates position"), Step.GetLocation().X > 0. && Step.GetLocation().X < 280.);
+	TestTrue(TEXT("Snap interpolates yaw"), Step.Rotator().Yaw > 0. && Step.Rotator().Yaw < 90.);
+	TestTrue(TEXT("Input refresh preserves pose"), Placement.PreviewPose(Step, true, 18.f, 0.f).Equals(Step));
+	TestTrue(TEXT("First frame starts at target"), Placement.PreviewPose(Start, false, 18.f, 0.f).Equals(Placement.Transform));
+	Placement.bSnapped = false;
+	TestTrue(TEXT("Free and snapped preview use same smoothing"), Placement.PreviewPose(Start, true, 18.f, 1.f / 60.f).Equals(Step));
+	AddInfo(TEXT("Checked preview interpolation for adjacent snapped and free placements"));
 	const auto Wall = BuildTestWall();
 	// 1. Nearby ground aim at 100 cm from side face still snaps cleanly to the adjacent slot
 	{
@@ -217,6 +313,88 @@ bool FNGBuildSnapResponsivenessTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Direct face snap wins over loose edge/vertex snaps"),
 			Pairs[0].Normal.Equals(-FVector::ForwardVector, .01));
 	}
+	return true;
+}
+
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/PlayerState.h"
+#include "GameFramework/Character.h"
+#include "Gameplay/Building/NGBuildPlacement.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGDeckEdgeTest, "NextGenOne.Building.Snap.DeckEdges",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNGDeckEdgeTest::RunTest(const FString& Parameters)
+{
+	const auto* Deck = LoadObject<UNGBuildDefinition>(nullptr, TEXT("/Game/Gameplay/Building/DA_Build_Platform.DA_Build_Platform"));
+	if (!TestNotNull(TEXT("Deck"), Deck)) return false;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World)) return false;
+	World->InitializeActorsForPlay(FURL());
+	auto* Builder = World->SpawnActor<APlayerState>();
+	auto* Anchor = World->SpawnActor<ANGBuiltStructure>();
+	auto* Pawn = World->SpawnActor<ACharacter>(FVector(0., 0., 300.), FRotator::ZeroRotator);
+	if (Builder && Anchor && Pawn)
+	{
+		Anchor->Initialize(*Deck, *Builder);
+		Anchor->ProcessEvent(Anchor->FindFunctionChecked(TEXT("RebuildMeshes")), nullptr);
+		Anchor->AttachSupports(nullptr);
+		const FBox Bounds = Deck->GetBounds();
+		auto* Ground = World->SpawnActor<AActor>();
+		auto* Surface = NewObject<UBoxComponent>(Ground);
+		Ground->SetRootComponent(Surface);
+		Surface->SetBoxExtent(FVector(1000., 1000., 50.));
+		Surface->SetCollisionProfileName(TEXT("BlockAll"));
+		Surface->SetWorldLocation(FVector::UpVector * (Bounds.GetCenter().Z - 50.));
+		Surface->RegisterComponent();
+		for (const FVector Axis : {FVector::ForwardVector, -FVector::ForwardVector, FVector::RightVector, -FVector::RightVector})
+		{
+			const FVector Aim = Bounds.GetCenter() + Axis * Bounds.GetExtent() * .8 + FVector::UpVector * Bounds.GetExtent().Z;
+			const FVector Eyes = Pawn->GetPawnViewLocation();
+			const FNGBuildView View{Eyes, (Aim - Eyes).GetSafeNormal()};
+			const auto Pick = FNGBuildPlacement::Find(*Pawn, *Deck, 0, 0, &View);
+			TestTrue(TEXT("Deck snaps over half-buried rails"), Pick.bSnapped && Pick.bCanPlace && Pick.Target == Anchor);
+			TestTrue(TEXT("Adjacent deck stays level on aimed side"), Pick.Transform.TransformPosition(Bounds.GetCenter())
+				.Equals(Bounds.GetCenter() + Axis * Bounds.GetSize(), 2.));
+		}
+	}
+	else AddError(TEXT("Could not spawn deck fixture"));
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNGBuildMovementBaseTest, "NextGenOne.Building.Network.MovementBase",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNGBuildMovementBaseTest::RunTest(const FString& Parameters)
+{
+	const auto* Set = LoadObject<UNGBuildDefinition>(nullptr, TEXT("/Game/Gameplay/Building/Sets/DA_Set_WallBay.DA_Set_WallBay"));
+	if (!TestNotNull(TEXT("Buildable set"), Set)) return false;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World)) return false;
+	World->InitializeActorsForPlay(FURL());
+	auto* Builder = World->SpawnActor<APlayerState>();
+	auto* Structure = World->SpawnActor<ANGBuiltStructure>();
+	if (TestNotNull(TEXT("Builder"), Builder) && TestNotNull(TEXT("Structure"), Structure))
+	{
+		Structure->Initialize(*Set, *Builder);
+		UFunction* Notify = Structure->FindFunctionChecked(TEXT("RebuildMeshes"));
+		Structure->ProcessEvent(Notify, nullptr);
+		TInlineComponentArray<UStaticMeshComponent*> Components(Structure);
+		TestTrue(TEXT("Every part has a movement base"), Components.Num() >= Set->Parts.Num());
+		Structure->ProcessEvent(Notify, nullptr);
+		for (auto* Part : Components)
+		{
+			TestTrue(TEXT("Base identity survives repeated initialization"), IsValid(Part) && Part->IsRegistered());
+			TestTrue(TEXT("Movement base is addressable by name"), Part->IsNameStableForNetworking());
+		}
+		for (int32 Index = 0; Index < Set->Parts.Num(); ++Index)
+		{
+			const FName Name(*FString::Printf(TEXT("BuildPart_%d"), Index));
+			TestNotNull(Name.ToString(), FindObjectFast<UStaticMeshComponent>(Structure, Name));
+		}
+	}
+	World->DestroyWorld(false);
 	return true;
 }
 
