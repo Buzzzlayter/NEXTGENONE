@@ -46,6 +46,8 @@ public:
 
 protected:
 	const UUIMarkerModel* GetMarkerModel() const { return MarkerModel.Get(); }
+	UImage* GetMarkerIcon() const { return MarkerIcon.Get(); }
+	float GetIconAngle() const { return IconAngle; }
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
 	virtual FText GetDisplayLabel(const UUIMarkerModel* Model) const;
@@ -68,4 +70,6 @@ private:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> MarkerIcon;
+
+	float IconAngle = 0.f;
 };

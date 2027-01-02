@@ -44,6 +44,7 @@ void UUIMarkerWidget::SetMarkerModel(UUIMarkerModel* Model)
 
 void UUIMarkerWidget::SetIconAngle(float Angle)
 {
+	IconAngle = Angle;
 	if (MarkerIcon) MarkerIcon->SetRenderTransformAngle(Angle);
 }
 
