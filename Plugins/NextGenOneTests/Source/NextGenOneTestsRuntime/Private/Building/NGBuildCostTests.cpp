@@ -25,18 +25,32 @@ TEST_CLASS(FNGBuildCostTests, "NextGenOne.Building.Cost")
 		ASSERT_THAT(IsNotNull(PS.Inventory.Get()));
 		ASSERT_THAT(IsTrue(PS.Inventory->InitializeInventory()));
 		PS.Inventory->GrantStarterInventory();
-		const auto Items = PS.Inventory->GetAllItems();
-		ASSERT_THAT(IsTrue(!Items.IsEmpty()));
-		ASSERT_THAT(IsNotNull(Items[0]));
-		const auto ItemClass = Items[0]->GetItemDef();
-		ASSERT_THAT(IsTrue(!!ItemClass));
-
-		int32 Available = PS.Inventory->GetTotalItemCountByDefinition(ItemClass);
-		ASSERT_THAT(IsTrue(Available > 0));
+		TSubclassOf<UNGInventoryItemDefinition> ItemClass;
+		int32 Available = 0;
+		for (const auto* Item : PS.Inventory->GetAllItems())
+		{
+			if (!IsValid(Item) || !Item->GetItemDef()) continue;
+			const auto Candidate = Item->GetItemDef();
+			const int32 Count = PS.Inventory->GetTotalItemCountByDefinition(Candidate);
+			if (Count >= 2)
+			{
+				ItemClass = Candidate;
+				Available = Count;
+				break;
+			}
+			if (Count == 1 && !ItemClass && PS.Inventory->CanAddItemDefinition(Candidate, 1))
+			{
+				ItemClass = Candidate;
+				Available = Count;
+			}
+		}
+		const bool bFoundItemWithTwoOrAddable = !!ItemClass;
+		ASSERT_THAT(IsTrue(bFoundItemWithTwoOrAddable));
 		if (Available == 1)
 		{
 			ASSERT_THAT(IsNotNull(PS.Inventory->AddItemDefinition(ItemClass, 1)));
 			Available = PS.Inventory->GetTotalItemCountByDefinition(ItemClass);
+			ASSERT_THAT(AreEqual(2, Available));
 		}
 		ASSERT_THAT(IsTrue(Available >= 2));
 
@@ -60,7 +74,8 @@ TEST_CLASS(FNGBuildCostTests, "NextGenOne.Building.Cost")
 
 		Definition->BuildCost[0].Count = MAX_int32;
 		Definition->BuildCost[1].Count = MAX_int32;
-		ASSERT_THAT(IsFalse(Build->CanAffordBlueprint(Definition)));
+		const bool bCanAffordLargeCosts = Build->CanAffordBlueprint(Definition);
+		ASSERT_THAT(IsFalse(bCanAffordLargeCosts));
 
 		Definition->BuildCost[0].Count = Available;
 		Definition->BuildCost[1].Count = 0;
