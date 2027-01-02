@@ -46,7 +46,7 @@ void UNGAIEquipItemState::StartAction()
 
 	PendingItem = Item;
 	Item->OnStatsChanged.AddUniqueDynamic(this, &ThisClass::HandleItemChanged);
-	if (Item != SlottedItem && !Inventory->ActivateItemOnServer(Item))
+	if (!Inventory->ActivateItemOnServer(Item))
 		FinishAction(ENGAIActionResult::Failed, TEXT("Item activation rejected"));
 }
 

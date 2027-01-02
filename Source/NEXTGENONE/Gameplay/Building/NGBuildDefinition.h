@@ -185,6 +185,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Building|Integrity", meta=(ClampMin="0"))
 	float BlockMaxVerticalLoad = 12.f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building|Power", meta=(ClampMin="0", Units="cm"))
+	float PowerChargeRadius = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Building|Power", meta=(ClampMin="0"))
+	float PowerChargeRatePerSecond = 0.f;
+
 	bool IsUsable() const;
 	FORCEINLINE bool IsFloorPanel() const
 	{

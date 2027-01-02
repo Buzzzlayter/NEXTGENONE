@@ -13,12 +13,13 @@ protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& Geometry,float Delta) override;
+
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> View;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> Traces;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> Shapes;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> Layers;
+	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> Info;
 private:
-	UPROPERTY(Transient) TObjectPtr<UCheckBox> View;
-	UPROPERTY(Transient) TObjectPtr<UCheckBox> Traces;
-	UPROPERTY(Transient) TObjectPtr<UCheckBox> Shapes;
-	UPROPERTY(Transient) TObjectPtr<UCheckBox> Layers;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> Info;
 	float RefreshDelay=0.f;
 	UALSDebugComponent* GetDebug() const;
 	void Refresh();

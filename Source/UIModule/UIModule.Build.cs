@@ -11,7 +11,7 @@ public class UIModule : ModuleRules
 
         if (Target.bBuildEditor)
         {
-            PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "PropertyEditor" });
+            PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "PropertyEditor", "UMGEditor", "AssetTools" });
         }
 
         PrivateIncludePaths.AddRange(

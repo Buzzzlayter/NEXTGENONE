@@ -3,6 +3,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Gameplay/AI/Behaviors/NGAlliedRobotBehavior.h"
 #include "Gameplay/Teams/NGTeamComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "GameplayTags/NGGameplayTags.h"
@@ -63,6 +64,11 @@ bool UNGPingAbility::PlacePing(const APawn& Pawn, const APlayerController& Contr
 	FHitResult Hit;
 	if (!World->LineTraceSingleByChannel(Hit, Origin, Destination, ECC_Visibility, Params)) return false;
 
-	return Markers->PlaceMarkerForSource(Source, MarkerTemplate.Get(),
+	const bool bPlaced = Markers->PlaceMarkerForSource(Source, MarkerTemplate.Get(),
 		Hit.ImpactPoint + Hit.ImpactNormal * 2.0, RecipientGroup);
+	if (bPlaced)
+	{
+		UNGAlliedRobotBehavior::DispatchPingOrder(Pawn, Hit.ImpactPoint, Hit.GetActor());
+	}
+	return bPlaced;
 }

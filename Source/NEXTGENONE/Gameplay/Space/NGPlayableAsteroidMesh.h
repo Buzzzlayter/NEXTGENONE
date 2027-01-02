@@ -3,6 +3,19 @@
 #include "CoreMinimal.h"
 #include "ProceduralMeshComponent.h"
 
+struct FNGPlayableAsteroidRouteMetrics
+{
+	double RoadDistance = 0.0;
+	double PadDistance = 0.0;
+	double FromStart = 0.0;
+	double Grade = 0.0;
+	double RoadMask = 0.0;
+	double RutMask = 0.0;
+	double BermMask = 0.0;
+	double PadMask = 0.0;
+	double ArcLength = 0.0;
+};
+
 struct FNGPlayableAsteroidMesh
 {
 	TArray<FVector> Vertices;
@@ -17,6 +30,9 @@ struct FNGPlayableAsteroidMesh
 
 	bool ProjectToSurface(const FVector& LocalRay, FVector& Point, FVector& Normal) const;
 	bool IsClearOfRoute(const FVector& ScaledPosition, double Clearance) const;
+
+	static FNGPlayableAsteroidRouteMetrics EvaluateRouteAtDirection(const FVector& Direction, const FVector& Radii,
+		const FVector& ActorScale, int32 Seed, double RoadWidth, double BuildingPadRadius);
 
 private:
 	struct FRouteSample

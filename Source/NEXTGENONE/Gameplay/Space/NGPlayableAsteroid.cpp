@@ -2,7 +2,11 @@
 
 #include "Engine/CollisionProfile.h"
 #include "Gameplay/Gravity/NGGravitySourceComponent.h"
+#include "Gameplay/Inventory/NGInventoryBox.h"
 #include "Gameplay/Space/NGPlanetNavComponent.h"
+#include "Inventory/NGInventoryItemDefinition.h"
+#include "Math/RandomStream.h"
+#include "Math/RotationMatrix.h"
 #include "Gameplay/Space/NGPlayableAsteroidGeology.h"
 #include "Gameplay/Space/NGPlayableAsteroidMesh.h"
 #include "Gameplay/Space/NGPlayableAsteroidScatter.h"
@@ -52,6 +56,16 @@ void ANGPlayableAsteroid::BeginPlay()
 	{
 		RebuildPlanetNav();
 	}
+	if (HasAuthority())
+	{
+		SpawnResourceDeposits();
+	}
+}
+
+void ANGPlayableAsteroid::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	DestroyResourceDeposits();
+	Super::EndPlay(EndPlayReason);
 }
 
 #if WITH_EDITOR
@@ -76,6 +90,53 @@ double ANGPlayableAsteroid::GetExclusionRadius() const
 {
 	const double MaximumRadius = (Radii.GetAbs().ComponentMax(FVector(1.0)) * GetActorScale3D()).GetAbsMax();
 	return MaximumRadius * (1.0 + FMath::Clamp(Relief, 0.f, 0.2f)) + FMath::Max(0.0, ExclusionPadding);
+}
+
+FNGPlayableAsteroidSurfaceSample ANGPlayableAsteroid::SampleSurfaceAt(const FVector& WorldLocation, const FVector& SurfaceNormal) const
+{
+	FNGPlayableAsteroidSurfaceSample Sample;
+	const FVector LocalPos = GetActorTransform().InverseTransformPosition(WorldLocation);
+	const FVector SafeRadii = Radii.GetAbs().ComponentMax(FVector(1.0));
+	const FVector Direction = (LocalPos / SafeRadii).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER * UE_DOUBLE_SMALL_NUMBER);
+	if (Direction.IsNearlyZero()) return Sample;
+
+	const FNGPlayableAsteroidRouteMetrics Route = FNGPlayableAsteroidMesh::EvaluateRouteAtDirection(
+		Direction, SafeRadii, GetActorScale3D(), Seed, RoadWidth, BuildingPadRadius);
+
+	Sample.RoadMask = static_cast<float>(FMath::Clamp(Route.RoadMask, 0.0, 1.0));
+	Sample.RutMask = static_cast<float>(FMath::Clamp(Route.RutMask, 0.0, 1.0));
+	Sample.BermMask = static_cast<float>(FMath::Clamp(Route.BermMask, 0.0, 1.0));
+	Sample.PadMask = static_cast<float>(FMath::Clamp(Route.PadMask, 0.0, 1.0));
+
+	const FVector RadialUp = (WorldLocation - GetActorLocation()).GetSafeNormal();
+	const FVector SafeNormal = SurfaceNormal.IsNearlyZero() ? RadialUp : SurfaceNormal.GetSafeNormal();
+	const double Slope = 1.0 - FMath::Clamp(FVector::DotProduct(SafeNormal, RadialUp), 0.0, 1.0);
+	const float RockFactor = static_cast<float>(FMath::Clamp(FMath::SmoothStep(0.03, 0.22, Slope), 0.0, 1.0));
+
+	// Off-road: flat regolith is soft and slightly loose; steep rock is hard and firm.
+	float Softness = FMath::Lerp(0.82f, 0.14f, RockFactor);
+	float Traction = FMath::Lerp(0.88f, 1.0f, RockFactor);
+
+	// Compacted lunar rover road deck: confident traction, still dusty enough for tracks & puffs.
+	Softness = FMath::Lerp(Softness, 0.66f, Sample.RoadMask);
+	Traction = FMath::Lerp(Traction, 1.08f, Sample.RoadMask);
+
+	// Packed rover wheel ruts: highest traction along the corridor.
+	Softness = FMath::Lerp(Softness, 0.54f, Sample.RutMask);
+	Traction = FMath::Lerp(Traction, 1.15f, Sample.RutMask);
+
+	// Displaced regolith berms along road shoulders: deepest soft dust, looser footing.
+	const float BermWeight = Sample.BermMask * (1.f - Sample.PadMask);
+	Softness = FMath::Lerp(Softness, 1.0f, BermWeight);
+	Traction = FMath::Lerp(Traction, 0.80f, BermWeight);
+
+	// Hardened building/landing pad: firm footing, light surface dust.
+	Softness = FMath::Lerp(Softness, 0.26f, Sample.PadMask);
+	Traction = FMath::Lerp(Traction, 1.16f, Sample.PadMask);
+
+	Sample.RegolithSoftness = FMath::Clamp(Softness, 0.f, 1.f);
+	Sample.TractionScale = FMath::Clamp(Traction, 0.5f, 1.35f);
+	return Sample;
 }
 
 void ANGPlayableAsteroid::ConfigureSatellite(const ANGPlayableAsteroid& Home, int32 Variant)
@@ -191,5 +252,118 @@ void ANGPlayableAsteroid::BuildOutcrops(const FNGPlayableAsteroidMesh& Surface, 
 			Outcrops.Add(Instances);
 		}
 		Instances->RegisterComponent();
+	}
+}
+
+void ANGPlayableAsteroid::DestroyResourceDeposits()
+{
+	for (const TWeakObjectPtr<ANGInventoryBox>& Node : SpawnedResourceNodes)
+	{
+		if (ANGInventoryBox* Box = Node.Get())
+		{
+			Box->Destroy();
+		}
+	}
+	SpawnedResourceNodes.Reset();
+}
+
+void ANGPlayableAsteroid::SpawnResourceDeposits()
+{
+	DestroyResourceDeposits();
+	UWorld* World = GetWorld();
+	if (!World || !HasAuthority() || ResourceDeposits.IsEmpty()) return;
+
+	int32 TotalNodes = 0;
+	for (const FNGPlayableAsteroidResourceDeposit& Deposit : ResourceDeposits)
+	{
+		if (Deposit.ItemClass && Deposit.NodeCount > 0)
+		{
+			TotalNodes += Deposit.NodeCount;
+		}
+	}
+	if (TotalNodes <= 0) return;
+
+	TArray<int32> DepositIndices;
+	DepositIndices.Reserve(TotalNodes);
+	for (int32 DepositIdx = 0; DepositIdx < ResourceDeposits.Num(); ++DepositIdx)
+	{
+		const FNGPlayableAsteroidResourceDeposit& Deposit = ResourceDeposits[DepositIdx];
+		if (!Deposit.ItemClass || Deposit.NodeCount <= 0) continue;
+		for (int32 Count = 0; Count < Deposit.NodeCount; ++Count)
+		{
+			DepositIndices.Add(DepositIdx);
+		}
+	}
+
+	FRandomStream Rng(Seed ^ 0x5EED421);
+	for (int32 i = DepositIndices.Num() - 1; i > 0; --i)
+	{
+		const int32 SwapIdx = Rng.RandRange(0, i);
+		DepositIndices.Swap(i, SwapIdx);
+	}
+
+	const FVector Origin = GetActorLocation();
+	const double MaxRadius = (Radii.GetAbs().ComponentMax(FVector(1.0)) * GetActorScale3D().GetAbs()).GetAbsMax() * (1.0 + Relief) + 2500.0;
+	const double Phase = Rng.FRandRange(0.0, 2.0 * UE_DOUBLE_PI);
+	const int32 CandidateTotal = DepositIndices.Num();
+
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(AsteroidResourceScatter), true);
+	FCollisionObjectQueryParams ObjParams;
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+
+	for (int32 Slot = 0; Slot < CandidateTotal; ++Slot)
+	{
+		const FNGPlayableAsteroidResourceDeposit& Deposit = ResourceDeposits[DepositIndices[Slot]];
+		const double Z = 1.0 - 2.0 * (Slot + 0.5) / CandidateTotal;
+		const double Angle = Phase + Slot * 2.399963229728653;
+		const double Ring = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z));
+		FVector Dir(Ring * FMath::Cos(Angle), Ring * FMath::Sin(Angle), Z);
+		Dir = (Dir + Rng.VRand() * (0.8 / FMath::Sqrt(static_cast<double>(CandidateTotal)))).GetSafeNormal();
+
+		FHitResult Hit;
+		const FVector TraceStart = Origin + Dir * MaxRadius;
+		const FVector TraceEnd = Origin + Dir * (MaxRadius * 0.25);
+		if (!World->LineTraceSingleByObjectType(Hit, TraceStart, TraceEnd, ObjParams, Query)
+			|| !Hit.IsValidBlockingHit() || Hit.GetActor() != this)
+		{
+			continue;
+		}
+
+		// Keep the rover road and landing/building pad clear of resource nodes.
+		const FNGPlayableAsteroidSurfaceSample Sample = SampleSurfaceAt(Hit.ImpactPoint, Hit.ImpactNormal);
+		if (Sample.RoadMask > 0.25f || Sample.PadMask > 0.25f)
+		{
+			continue;
+		}
+
+		const FVector Normal = Hit.ImpactNormal.GetSafeNormal();
+		FVector Forward = FRotationMatrix::MakeFromZ(Normal).GetUnitAxis(EAxis::X);
+		Forward = Forward.RotateAngleAxis(Rng.FRandRange(0.0, 360.0), Normal);
+		const FTransform SpawnTransform(
+			FRotationMatrix::MakeFromZX(Normal, Forward).ToQuat(),
+			Hit.ImpactPoint + Normal * 8.0,
+			FVector(FMath::Clamp(Deposit.MeshScale, 0.1f, 5.f)));
+
+		ANGInventoryBox* Node = World->SpawnActorDeferred<ANGInventoryBox>(ANGInventoryBox::StaticClass(), SpawnTransform, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Node) continue;
+
+		if (!Deposit.DepositTitle.IsEmpty())
+		{
+			Node->Title = Deposit.DepositTitle;
+		}
+		if (Deposit.Mesh && Node->Mesh)
+		{
+			Node->Mesh->SetStaticMesh(Deposit.Mesh);
+		}
+		const int32 MinAmt = FMath::Max(1, Deposit.MinAmount);
+		const int32 MaxAmt = FMath::Max(MinAmt, Deposit.MaxAmount);
+		FNGInventorySlotState ItemSlot;
+		ItemSlot.Item.ItemClass = Deposit.ItemClass;
+		ItemSlot.Item.Count = Rng.RandRange(MinAmt, MaxAmt);
+		Node->InitialContents.Reset();
+		Node->InitialContents.Add(ItemSlot);
+		Node->FinishSpawning(SpawnTransform);
+		SpawnedResourceNodes.Add(Node);
 	}
 }

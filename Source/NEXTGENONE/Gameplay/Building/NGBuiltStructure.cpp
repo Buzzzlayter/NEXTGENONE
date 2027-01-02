@@ -1,8 +1,12 @@
 #include "Gameplay/Building/NGBuiltStructure.h"
 #include "Gameplay/Building/NGBuildDefinition.h"
 #include "Gameplay/Building/NGBuildPlacement.h"
+#include "Gameplay/Character/NGRobotPowerComponent.h"
+#include "Gameplay/Character/NextgenoneCharacter.h"
 #include "Gameplay/Interaction/NGItemPickup.h"
 #include "Gameplay/Space/NGPlanetNavComponent.h"
+#include "EngineUtils.h"
+#include "TimerManager.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerState.h"
@@ -56,12 +60,44 @@ void ANGBuiltStructure::BeginPlay()
 {
 	Super::BeginPlay();
 	RebuildMeshes();
+	if (HasAuthority() && Definition && Definition->PowerChargeRadius > 0.f && Definition->PowerChargeRatePerSecond > 0.f)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(PowerChargeTimer, this, &ANGBuiltStructure::PulsePowerCharge, 0.5f, true);
+		}
+	}
 }
 
 void ANGBuiltStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PowerChargeTimer);
+	}
 	UpdatePlanetNavObstacle(false);
 	Super::EndPlay(EndPlayReason);
+}
+
+void ANGBuiltStructure::PulsePowerCharge()
+{
+	if (!HasAuthority() || !Definition || Definition->PowerChargeRadius <= 0.f || Definition->PowerChargeRatePerSecond <= 0.f) return;
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	const FVector Origin = GetActorLocation();
+	const double RadiusSq = FMath::Square(static_cast<double>(Definition->PowerChargeRadius));
+	const float ChargeStep = Definition->PowerChargeRatePerSecond * 0.5f;
+	for (TActorIterator<ANextgenoneCharacter> It(World); It; ++It)
+	{
+		ANextgenoneCharacter* Char = *It;
+		if (!IsValid(Char) || Char->IsDead()) continue;
+		if (FVector::DistSquared(Origin, Char->GetActorLocation()) > RadiusSq) continue;
+		if (UNGRobotPowerComponent* Power = Char->RobotPower)
+		{
+			Power->NotifyExternalCharge(ChargeStep);
+		}
+	}
 }
 
 void ANGBuiltStructure::UpdatePlanetNavObstacle(bool bRegister)

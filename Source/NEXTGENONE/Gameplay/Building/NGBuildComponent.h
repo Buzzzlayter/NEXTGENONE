@@ -81,7 +81,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category=Building) void SetDemolishMode(bool bEnabled);
 	UFUNCTION(BlueprintCallable, Category=Building) void ToggleDemolishMode();
 	UFUNCTION(BlueprintPure, Category=Building) ANGBuiltStructure* GetDemolishTarget() const { return DemolishTarget.Get(); }
-	UFUNCTION(BlueprintPure, Category=Building) const UNGBuildDefinition* GetSelectedBlueprint() const { return State.Blueprint; }
+	UFUNCTION(BlueprintPure, Category=Building) const UNGBuildDefinition* GetSelectedBlueprint() const { return PendingBlueprint.IsValid() ? PendingBlueprint.Get() : State.Blueprint.Get(); }
 	UFUNCTION(BlueprintPure, Category=Building) TArray<UNGBuildDefinition*> GetAvailableBlueprints() const;
 	UFUNCTION(BlueprintPure, Category=Building) bool HasValidPlacement() const { return bValidPlacement; }
 	UFUNCTION(BlueprintPure, Category=Building) bool CanAffordBlueprint(const UNGBuildDefinition* Blueprint) const;
@@ -101,6 +101,7 @@ private:
 	void RefundBlueprintCost(const UNGBuildDefinition& Blueprint, float Ratio, const FVector& DropOrigin);
 	bool Place();
 	bool CaptureView(FNGBuildCommand& Command) const;
+	const UNGBuildDefinition* ResolvePreferredBlueprint(const TArray<UNGBuildDefinition*>& Available) const;
 	void ResetBrush();
 	UFUNCTION(Server, Reliable) void ServerSubmit(const FNGBuildCommand& Command);
 	UFUNCTION(Client, Reliable) void ClientPlacementResult(uint32 Sequence, ANGBuiltStructure* Structure);
@@ -129,6 +130,8 @@ private:
 	TWeakObjectPtr<ANGBuiltStructure> DemolishTarget;
 	bool bDemolishMode = false;
 	TWeakObjectPtr<const UNGBuildDefinition> PreviewDefinition;
+	TWeakObjectPtr<const UNGBuildDefinition> PendingBlueprint;
+	TWeakObjectPtr<const UNGBuildDefinition> LastSelectedBlueprint;
 	TWeakObjectPtr<UNGInventoryManagerComponent> Inventory;
 	TWeakObjectPtr<UPlayerInputSubsystem> InputSubsystem;
 	FGuid MappingHandle;

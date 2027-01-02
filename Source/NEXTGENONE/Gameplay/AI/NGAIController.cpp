@@ -61,6 +61,15 @@ void ANGAIController::BeginPlay()
 	if (HasAuthority() && GetPawn()) BindPawn();
 }
 
+void ANGAIController::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (HasAuthority() && bNativeBehaviorRunning && ActiveNativeBehavior)
+	{
+		ActiveNativeBehavior->TickNativeBehavior(DeltaSeconds);
+	}
+}
+
 void ANGAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
@@ -97,7 +106,30 @@ void ANGAIController::InitializeGameplay()
 	StateChangedHandle = Machine->OnStateChanged.AddUObject(this, &ThisClass::HandleGameplayStateChanged);
 	ResourceFailureHandle = Machine->OnResourceFailure.AddUObject(this, &ThisClass::StopBehavior);
 	Memory->SetEnabled(true);
-	OnStartBehavior();
+	const TSubclassOf<UNGAIBehavior> ResolvedBehaviorClass = GetBehaviorClass();
+	const UNGAIBehavior* BehaviorCDO = ResolvedBehaviorClass ? ResolvedBehaviorClass->GetDefaultObject<UNGAIBehavior>() : nullptr;
+	if (BehaviorCDO && BehaviorCDO->UsesNativeGraph())
+	{
+		if (!ActiveNativeBehavior || ActiveNativeBehavior->GetClass() != ResolvedBehaviorClass)
+		{
+			if (ActiveNativeBehavior && bNativeBehaviorRunning)
+			{
+				ActiveNativeBehavior->StopNativeBehavior();
+			}
+			ActiveNativeBehavior = NewObject<UNGAIBehavior>(this, ResolvedBehaviorClass);
+		}
+		bNativeBehaviorRunning = true;
+		ActiveNativeBehavior->StartNativeBehavior(this);
+	}
+	else
+	{
+		if (ActiveNativeBehavior && bNativeBehaviorRunning)
+		{
+			bNativeBehaviorRunning = false;
+			ActiveNativeBehavior->StopNativeBehavior();
+		}
+		OnStartBehavior();
+	}
 }
 
 void ANGAIController::HandleGameplayStateChanged(FGameplayTag Previous, FGameplayTag Current)
@@ -120,7 +152,18 @@ void ANGAIController::ReleasePawn()
 {
 	const FDelegateHandle InitializedSubscription = StateChangedHandle;
 	UnsubscribeGameplay();
-	if (InitializedSubscription.IsValid()) OnStopBehavior();
+	if (InitializedSubscription.IsValid())
+	{
+		if (bNativeBehaviorRunning && ActiveNativeBehavior)
+		{
+			bNativeBehaviorRunning = false;
+			ActiveNativeBehavior->StopNativeBehavior();
+		}
+		else
+		{
+			OnStopBehavior();
+		}
+	}
 	ObservedCharacterFSM.Reset();
 	Memory->SetEnabled(false);
 }
@@ -129,7 +172,15 @@ void ANGAIController::StopBehavior()
 {
 	if (!StateChangedHandle.IsValid()) return;
 	UnsubscribeGameplay();
-	OnStopBehavior();
+	if (bNativeBehaviorRunning && ActiveNativeBehavior)
+	{
+		bNativeBehaviorRunning = false;
+		ActiveNativeBehavior->StopNativeBehavior();
+	}
+	else
+	{
+		OnStopBehavior();
+	}
 	Memory->SetEnabled(false);
 }
 
@@ -142,6 +193,7 @@ void ANGAIController::OnUnPossess()
 void ANGAIController::EndPlay(EEndPlayReason::Type Reason)
 {
 	ReleasePawn();
+	ActiveNativeBehavior = nullptr;
 	Super::EndPlay(Reason);
 }
 

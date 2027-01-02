@@ -281,7 +281,21 @@ void UNGAIJetpackMoveState::StartAction()
 		FinishAction(ENGAIActionResult::Failed, TEXT("Jetpack thrust rejected"));
 		return;
 	}
-	if (IsCurrentRun(StartedRun)) Movement->SetFlightControl(this, SteeringAirControl, ThrustScale);
+	if (IsCurrentRun(StartedRun))
+	{
+		Movement->SetFlightControl(this, SteeringAirControl, ThrustScale);
+		const FVector LaunchDir = Movement->ProjectToGravityFloor(LandingPoint - Movement->GetActorFeetLocation()).GetSafeNormal();
+		if (!LaunchDir.IsNearlyZero())
+		{
+			const double CurrentForwardSpeed = FVector::DotProduct(Movement->ProjectToGravityFloor(Movement->Velocity), LaunchDir);
+			const double TargetLaunchSpeed = FMath::Max<double>(Movement->GetMaxSpeed() * 1.35, 680.0);
+			if (CurrentForwardSpeed < TargetLaunchSpeed)
+			{
+				Movement->AddImpulse(LaunchDir * static_cast<float>(TargetLaunchSpeed - CurrentForwardSpeed), true);
+			}
+			ExpectedPawn->AddMovementInput(LaunchDir, 1.f);
+		}
+	}
 }
 
 void UNGAIJetpackMoveState::Tick(float DeltaTime)
@@ -337,8 +351,8 @@ void UNGAIJetpackMoveState::Tick(float DeltaTime)
 			if (const auto* PlanetNav = LandingPlanetNav.Get())
 			{
 				FVector Projected, Normal;
-				bBrakeForEdge = !PlanetNav->ProjectPoint(ProbePoint, Projected, Normal, 1)
-					|| Movement->GetGravitySpaceZ(Projected - Feet) > 60.f;
+				bBrakeForEdge = !PlanetNav->ProjectPoint(ProbePoint, Projected, Normal, 3)
+					|| Movement->GetGravitySpaceZ(Projected - Feet) > 220.f;
 			}
 			else
 			{
@@ -346,7 +360,7 @@ void UNGAIJetpackMoveState::Tick(float DeltaTime)
 				FNavLocation ProjectedPoint;
 				bBrakeForEdge = !NavData || !NavData->ProjectPoint(ProbePoint, ProjectedPoint,
 					FVector(LandingPointTolerance, LandingPointTolerance, GroundProbeDepth))
-					|| Movement->GetGravitySpaceZ(ProjectedPoint.Location - Feet) > 60.f;
+					|| Movement->GetGravitySpaceZ(ProjectedPoint.Location - Feet) > 220.f;
 			}
 		}
 		else
@@ -358,7 +372,8 @@ void UNGAIJetpackMoveState::Tick(float DeltaTime)
 	NGAIDebugDraw::DrawJetpackFlight(*Movement, LandingPoint, bBrakeForEdge);
 	constexpr double FullInputVelocityError = 120.0;
 	const double RemainingDistance = FMath::Max(0.0, HorizontalOffset.Size() - AcceptanceRadius * .25);
-	const double ApproachSpeed = FMath::Min<double>(Movement->GetMaxSpeed(), FMath::Sqrt(Movement->GetMaxAcceleration() * RemainingDistance));
+	const double AirCruiseSpeed = FMath::Max<double>(Movement->GetMaxSpeed() * 1.45, 760.0);
+	const double ApproachSpeed = FMath::Min<double>(AirCruiseSpeed, FMath::Sqrt(Movement->GetMaxAcceleration() * 1.6 * RemainingDistance));
 	const FVector DesiredVelocity = bBrakeForEdge ? FVector::ZeroVector : HorizontalOffset.GetSafeNormal() * ApproachSpeed;
 	const FVector Steering = (DesiredVelocity - HorizontalVelocity).GetClampedToMaxSize(FullInputVelocityError) / FullInputVelocityError;
 	ExpectedPawn->AddMovementInput(Steering.GetSafeNormal(), Steering.Size());

@@ -52,6 +52,7 @@ class ALSV4_CPP_API UALSCharacterMovementComponent : public UCharacterMovementCo
 	EMovementMode GetPresentationMovementMode() const;
 	bool UsesReplicatedLocomotion() const;
 	bool UsesGravityFrame() const { return bUseLocalGravityFrame || HasCustomGravity(); }
+	virtual bool IsZeroGravityFlightActive() const { return false; }
 
 	void DiscardMovementBeforeRagdollRecovery();
 

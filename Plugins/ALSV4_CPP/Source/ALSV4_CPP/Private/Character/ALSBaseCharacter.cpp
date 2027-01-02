@@ -1372,6 +1372,11 @@ void AALSBaseCharacter::ForwardMovementAction_Implementation(float Value)
 {
 	if (MovementState == EALSMovementState::Grounded || MovementState == EALSMovementState::InAir)
 	{
+		if (MyCharacterMovementComponent->IsZeroGravityFlightActive())
+		{
+			AddMovementInput(GetControlRotation().Vector(), Value);
+			return;
+		}
 		if (MyCharacterMovementComponent->UsesGravityFrame())
 		{
 			const FVector Up = -MyCharacterMovementComponent->GetGravityDirection();
@@ -1388,6 +1393,11 @@ void AALSBaseCharacter::RightMovementAction_Implementation(float Value)
 {
 	if (MovementState == EALSMovementState::Grounded || MovementState == EALSMovementState::InAir)
 	{
+		if (MyCharacterMovementComponent->IsZeroGravityFlightActive())
+		{
+			AddMovementInput(FRotationMatrix(GetControlRotation()).GetScaledAxis(EAxis::Y), Value);
+			return;
+		}
 		if (MyCharacterMovementComponent->UsesGravityFrame())
 		{
 			const FVector Up = -MyCharacterMovementComponent->GetGravityDirection();

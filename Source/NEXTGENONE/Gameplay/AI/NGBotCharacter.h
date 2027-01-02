@@ -5,7 +5,7 @@
 
 class UNGAIBehavior;
 
-UCLASS(PrioritizeCategories = ("AI", "Team", "Gameplay"))
+UCLASS(PrioritizeCategories = ("Team", "AI", "AI|Squad", "Gameplay"))
 class NEXTGENONE_API ANGBotCharacter : public ANextgenoneCharacter
 {
 	GENERATED_BODY()
@@ -44,7 +44,7 @@ public:
 	float PatrolRadius = 0.f;
 
 private:
-	UPROPERTY(EditAnywhere, Category = "Team")
+	UPROPERTY(EditAnywhere, Category = "Team", meta = (DisplayPriority = "1"))
 	FName InitialTeamName = TEXT("Bots");
 
 	TWeakObjectPtr<APawn> EscortLeader;

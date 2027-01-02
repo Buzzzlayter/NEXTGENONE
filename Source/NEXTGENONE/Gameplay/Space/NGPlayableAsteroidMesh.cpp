@@ -234,6 +234,57 @@ FNGPlayableAsteroidMesh::FRouteSample FNGPlayableAsteroidMesh::SampleRoute(const
 	return {FMath::Abs(Latitude - GetBend(Angle)) * RouteRadius, FVector::Dist(Direction, PadUp) * RouteRadius};
 }
 
+FNGPlayableAsteroidRouteMetrics FNGPlayableAsteroidMesh::EvaluateRouteAtDirection(const FVector& Direction,
+	const FVector& Radii, const FVector& ActorScale, int32 Seed, double RoadWidth, double BuildingPadRadius)
+{
+	FNGPlayableAsteroidRouteMetrics Out;
+	const FVector SafeRadii = Radii.GetAbs().ComponentMax(FVector(1.0));
+	const FVector ScaledRadii = SafeRadii * ActorScale.GetAbs().ComponentMax(FVector(UE_KINDA_SMALL_NUMBER));
+	const double RouteRadius = (ScaledRadii.X + ScaledRadii.Y + ScaledRadii.Z) / 3.0;
+	const double HalfWidth = ScaledRadii.GetMin() > UE_KINDA_SMALL_NUMBER ? FMath::Clamp(RoadWidth * 0.5, 0.0, RouteRadius * 0.08) : 0.0;
+	const double PadRadius = FMath::Clamp(BuildingPadRadius, 0.0, RouteRadius * 0.14);
+	if (HalfWidth <= 0.0 && PadRadius <= 0.0) return Out;
+
+	FRandomStream Random(Seed);
+	const double BendPhase = Random.FRandRange(-256.f, 256.f);
+	const auto EvalBend = [BendPhase](double Angle)
+	{
+		const double Fade = FMath::SmoothStep(0.25, 0.86, FMath::Abs(Angle));
+		return Fade * (0.075 * FMath::Sin(4.0 * Angle + BendPhase) + 0.029 * FMath::Sin(7.0 * Angle - BendPhase));
+	};
+
+	constexpr double PadAngle = 0.70;
+	const double PadBend = EvalBend(PadAngle);
+	const FVector PadUp = (FVector::UpVector * FMath::Cos(PadAngle) + RouteForward * FMath::Sin(PadAngle)) * FMath::Cos(PadBend)
+		+ RouteRight * FMath::Sin(PadBend);
+
+	const FVector Up = (Direction.GetSafeNormal() * ScaledRadii).GetSafeNormal();
+	const double Angle = FMath::Atan2(Up.Dot(RouteForward), Up.Z);
+	const double Latitude = FMath::Asin(FMath::Clamp(Up.Dot(RouteRight), -1.0, 1.0));
+	Out.RoadDistance = FMath::Abs(Latitude - EvalBend(Angle)) * RouteRadius;
+	Out.PadDistance = FVector::Dist(Up, PadUp) * RouteRadius;
+	Out.FromStart = RouteRadius * FMath::Acos(FMath::Clamp(Up.Z, -1.0, 1.0));
+	Out.Grade = FMath::SmoothStep(600.0, 2000.0, Out.FromStart);
+	Out.ArcLength = Angle * RouteRadius;
+
+	if (HalfWidth > 0.0)
+	{
+		const double Shoulder = Out.RoadDistance - HalfWidth;
+		Out.RoadMask = (1.0 - FMath::SmoothStep(-HalfWidth * 0.15, 160.0, Shoulder)) * Out.Grade;
+		const double LateralT = Out.RoadDistance / HalfWidth;
+		const double RutDelta = (LateralT - 0.42) / 0.17;
+		Out.RutMask = FMath::Exp(-RutDelta * RutDelta) * Out.RoadMask;
+		const double BermDelta = (Shoulder - 110.0) / 160.0;
+		Out.BermMask = FMath::Exp(-BermDelta * BermDelta) * Out.Grade;
+	}
+	if (PadRadius > 0.0)
+	{
+		const double Edge = Out.PadDistance - PadRadius;
+		Out.PadMask = 1.0 - FMath::SmoothStep(-PadRadius * 0.1, 350.0, Edge);
+	}
+	return Out;
+}
+
 bool FNGPlayableAsteroidMesh::IsClearOfRoute(const FVector& ScaledPosition, double Clearance) const
 {
 	if (HalfWidth <= 0.0) return true;
@@ -385,8 +436,27 @@ void FNGPlayableAsteroidMesh::Generate(const FVector& Radii, int32 Resolution, i
 						const FVector PlanePoint = Direction * SafeRadii * (PadHeight / ScaledPoint.Dot(PadUp));
 						Position = FMath::Lerp(Position, PlanePoint, Grade * PadBlend);
 					}
-					const double TrackDust = (1.0 - FMath::SmoothStep(-HalfWidth * 0.45, 240.0, Shoulder))
-						* FMath::SmoothStep(600.0, 2000.0, FromStart);
+					const double TrackGrade = FMath::SmoothStep(600.0, 2000.0, FromStart);
+					const double PadSuppress = PadRadius > 0.0 ? FMath::SmoothStep(-PadRadius * 0.1, 350.0, Edge) : 1.0;
+					const double RoadCore = (1.0 - FMath::SmoothStep(-HalfWidth * 0.15, 160.0, Shoulder)) * TrackGrade * PadSuppress;
+					const double LateralT = Sample.RoadDistance / HalfWidth;
+					const double RutDelta = (LateralT - 0.42) / 0.17;
+					const double RutProfile = FMath::Exp(-RutDelta * RutDelta) * RoadCore;
+					const double BermDelta = (Shoulder - 110.0) / 160.0;
+					const double BermProfile = FMath::Exp(-BermDelta * BermDelta) * TrackGrade * PadSuppress;
+					if (RutProfile > 0.001 || BermProfile > 0.001)
+					{
+						const double Angle = FMath::Atan2(Up.Dot(RouteForward), Up.Z);
+						const double ArcLength = Angle * RouteRadius;
+						const double WidthScale = FMath::Clamp(HalfWidth / 300.0, 0.25, 1.0);
+						const double TreadRipple = 2.5 * FMath::Sin(ArcLength * 0.045) * RutProfile;
+						const double WorldHeightDelta = (BermProfile * 22.0 - RutProfile * 14.0 + TreadRipple) * WidthScale;
+						const double LocalToWorldRadial = ScaledPoint.Size() / FMath::Max(1.0, (Direction * SafeRadii).Size());
+						Position += Direction * (WorldHeightDelta / FMath::Max(UE_KINDA_SMALL_NUMBER, LocalToWorldRadial));
+					}
+					const double TrackDust = FMath::Clamp(
+						(1.0 - FMath::SmoothStep(-HalfWidth * 0.45, 240.0, Shoulder)) * TrackGrade + BermProfile * 0.35,
+						0.0, 1.0);
 					Dust = FMath::Max(TrackDust, PadRadius > 0.0 ? 0.65 * (1.0 - FMath::SmoothStep(0.0, 450.0, Edge)) : 0.0);
 				}
 				Vertices.Add(Position);

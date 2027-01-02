@@ -23,6 +23,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintGetter=GetBehaviorClass, Category="Bot", meta=(DisplayPriority="1")) TSubclassOf<UNGAIBehavior> BehaviorClass;
 	UFUNCTION(BlueprintGetter, Category="AI|Behavior") TSubclassOf<UNGAIBehavior> GetBehaviorClass() const;
 	UNGAIMemoryComponent* GetMemory() const { return Memory; }
+	UNGAIBehavior* GetActiveNativeBehavior() const { return ActiveNativeBehavior; }
 
 	/** Server-side action entry point. ExpectedPawn prevents an old task from using a new Avatar. */
 	UNGAbilitySystemComponent* GetReadyAbilitySystem(const APawn* ExpectedPawn) const;
@@ -36,6 +37,7 @@ protected:
 	void OnStopBehavior();
 	virtual FVector GetFocalPointOnActor(const AActor* Actor) const override;
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
@@ -43,6 +45,8 @@ private:
 	UPROPERTY(VisibleAnywhere, Category="Bot") TObjectPtr<UNGAIMemoryComponent> Memory;
 	UPROPERTY(VisibleAnywhere, Instanced, Category="Bot|Perception") TObjectPtr<UAISenseConfig_Sight> SightConfig;
 	UPROPERTY(VisibleAnywhere, Instanced, Category="Bot|Perception") TObjectPtr<UAISenseConfig_Hearing> HearingConfig;
+	UPROPERTY(Transient) TObjectPtr<UNGAIBehavior> ActiveNativeBehavior;
+	bool bNativeBehaviorRunning = false;
 	TWeakObjectPtr<UNGCharacterStateMachineComponent> ObservedCharacterFSM;
 	FDelegateHandle StateChangedHandle;
 	FDelegateHandle ResourcesReadyHandle;

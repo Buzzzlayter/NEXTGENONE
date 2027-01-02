@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Gameplay/Gravity/NGGravityWorldSubsystem.h"
+#include "Gameplay/Character/NGRobotPowerComponent.h"
+#include "Gameplay/Space/NGPlayableAsteroid.h"
 
 class FNGJetpackSavedMove final : public UALSCharacterMovementComponent::FSavedMove_My
 {
@@ -101,6 +103,7 @@ void UNGCharacterMovementComponent::RestoreJetpackMove(const FNGJetpackMoveState
 
 void UNGCharacterMovementComponent::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel)
 {
+	UpdateLocalGravity();
 	const auto* Data = static_cast<const FNGJetpackNetworkMoveData*>(GetCurrentNetworkMoveData());
 	TGuardValue<bool> Reading(bReadingNetworkMove, CharacterOwner && CharacterOwner->HasAuthority());
 	if (bReadingNetworkMove) MoveGeneration = Data ? Data->InstallationGeneration : 0;
@@ -130,7 +133,18 @@ UAbilitySystemComponent* UNGCharacterMovementComponent::GetJetpackASC() const
 	return ASC;
 }
 
-bool UNGCharacterMovementComponent::CanStartJetpack() const { return GetJetpackASC() != nullptr; }
+bool UNGCharacterMovementComponent::CanStartJetpack() const
+{
+	if (CharacterOwner)
+	{
+		if (const UNGRobotPowerComponent* Power = CharacterOwner->FindComponentByClass<UNGRobotPowerComponent>();
+			Power && (Power->IsDepleted() || Power->IsOverheated()))
+		{
+			return false;
+		}
+	}
+	return GetJetpackASC() != nullptr;
+}
 
 void UNGCharacterMovementComponent::SetFlightControl(UObject* FlightOwner, float RequestedAirControl, float RequestedThrustScale)
 {
@@ -283,11 +297,56 @@ void UNGCharacterMovementComponent::ProcessLanded(const FHitResult& Hit, float R
 	if (!ShouldStayAirborneUnderThrust()) Super::ProcessLanded(Hit, RemainingTime, Iterations);
 }
 
+bool UNGCharacterMovementComponent::IsZeroGravityFlightActive() const
+{
+	return bUseLocalGravityFrame && IsFalling() && LocalGravityScale <= ZeroGravityThreshold;
+}
+
+FVector UNGCharacterMovementComponent::ConstrainInputAcceleration(const FVector& InputAcceleration) const
+{
+	return IsZeroGravityFlightActive() ? InputAcceleration : Super::ConstrainInputAcceleration(InputAcceleration);
+}
+
 FVector UNGCharacterMovementComponent::NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const
 {
 	FVector Result = Super::NewFallVelocity(InitialVelocity, Gravity, DeltaTime);
-	if (!IsJetpackThrustActive() || !FMath::IsFinite(DeltaTime) || DeltaTime <= 0.f) return Result;
+	if (!FMath::IsFinite(DeltaTime) || DeltaTime <= 0.f) return Result;
 	const FVector Up = -GetGravityDirection();
+	if (IsZeroGravityFlightActive())
+	{
+		const bool bThrust = IsJetpackThrustActive();
+		const float MaxSpeed3D = bThrust ? FMath::Max(ZeroGravityBoostSpeed, MoveSettings.HorizontalSpeed) : ZeroGravitySpeed;
+		const double OriginalVerticalSpeed = FVector::DotProduct(Result, Up);
+		double VerticalSpeed = OriginalVerticalSpeed;
+		const double VerticalAccel = FVector::DotProduct(Acceleration, Up);
+		if (FMath::Abs(VerticalAccel) > UE_KINDA_SMALL_NUMBER)
+		{
+			if (VerticalSpeed * VerticalAccel < 0.0)
+			{
+				const double BrakeStep = ZeroGravityBraking * DeltaTime;
+				VerticalSpeed = FMath::Abs(VerticalSpeed) <= BrakeStep ? 0.0 : VerticalSpeed - FMath::Sign(VerticalSpeed) * BrakeStep;
+			}
+			VerticalSpeed = FMath::Clamp(VerticalSpeed + VerticalAccel * DeltaTime, -static_cast<double>(MaxSpeed3D), static_cast<double>(MaxSpeed3D));
+		}
+		else if (bThrust)
+		{
+			const float TargetRise = FMath::Max(MoveSettings.MaxRiseSpeed, MaxSpeed3D * 0.5f);
+			const float AddedSpeed = FMath::Clamp(TargetRise - static_cast<float>(VerticalSpeed), 0.f, GetJetpackThrustAcceleration() * DeltaTime);
+			VerticalSpeed += AddedSpeed;
+		}
+		else
+		{
+			const double BrakeStep = ZeroGravityBraking * DeltaTime;
+			VerticalSpeed = FMath::Abs(VerticalSpeed) <= BrakeStep ? 0.0 : VerticalSpeed - FMath::Sign(VerticalSpeed) * BrakeStep;
+		}
+		Result += Up * (VerticalSpeed - OriginalVerticalSpeed);
+		if (Result.SizeSquared() > FMath::Square(static_cast<double>(MaxSpeed3D)))
+		{
+			Result = Result.GetSafeNormal() * MaxSpeed3D;
+		}
+		return Result;
+	}
+	if (!IsJetpackThrustActive()) return Result;
 	const float RiseSpeed = static_cast<float>(FVector::DotProduct(Result, Up));
 	// Keep gravity and existing momentum; add only thrust up to the configured rise speed.
 	const float AddedSpeed = FMath::Clamp(MoveSettings.MaxRiseSpeed - RiseSpeed, 0.f, GetJetpackThrustAcceleration() * DeltaTime);
@@ -298,17 +357,76 @@ FVector UNGCharacterMovementComponent::GetAirControl(float DeltaTime, float Tick
 {
 	const float JetpackAirControl = IsJetpackThrustActive() ? MoveSettings.AirControl : 0.f;
 	const float FlightAirControl = FlightControlSource.IsValid() ? FlightAirControlOverride : 0.f;
-	return Super::GetAirControl(DeltaTime, FMath::Max(TickAirControl, FMath::Max(JetpackAirControl, FlightAirControl)), FallAcceleration);
+	const float ZeroGravityControl = IsZeroGravityFlightActive() ? ZeroGravityAirControl : 0.f;
+	return Super::GetAirControl(DeltaTime, FMath::Max(TickAirControl, FMath::Max(JetpackAirControl, FMath::Max(FlightAirControl, ZeroGravityControl))), FallAcceleration);
 }
 
 float UNGCharacterMovementComponent::GetMaxSpeed() const
 {
-	return IsFalling() && IsJetpackThrustActive() ? MoveSettings.HorizontalSpeed : Super::GetMaxSpeed();
+	float Speed = Super::GetMaxSpeed();
+	if (IsZeroGravityFlightActive())
+	{
+		Speed = IsJetpackThrustActive() ? FMath::Max(ZeroGravityBoostSpeed, MoveSettings.HorizontalSpeed) : ZeroGravitySpeed;
+	}
+	else if (IsFalling() && IsJetpackThrustActive())
+	{
+		Speed = MoveSettings.HorizontalSpeed;
+	}
+	if (CharacterOwner)
+	{
+		if (const UNGRobotPowerComponent* Power = CharacterOwner->FindComponentByClass<UNGRobotPowerComponent>(); Power && Power->IsDepleted())
+		{
+			Speed *= Power->DepletedSpeedScale;
+		}
+	}
+	return Speed;
+}
+
+float UNGCharacterMovementComponent::GetEffectiveGroundTractionScale() const
+{
+	if (!IsMovingOnGround() || SurfaceTractionInfluence <= UE_KINDA_SMALL_NUMBER)
+	{
+		return GroundResponseScale;
+	}
+	if (const ANGPlayableAsteroid* Asteroid = Cast<ANGPlayableAsteroid>(CurrentFloor.HitResult.GetActor()))
+	{
+		const FVector SamplePos = CurrentFloor.HitResult.bBlockingHit
+			? FVector(CurrentFloor.HitResult.ImpactPoint)
+			: (UpdatedComponent ? UpdatedComponent->GetComponentLocation() : FVector::ZeroVector);
+		const FVector SampleNormal = CurrentFloor.HitResult.bBlockingHit
+			? FVector(CurrentFloor.HitResult.ImpactNormal)
+			: -GetGravityDirection();
+		const FNGPlayableAsteroidSurfaceSample Sample = Asteroid->SampleSurfaceAt(SamplePos, SampleNormal);
+		return GroundResponseScale * FMath::Lerp(1.f, Sample.TractionScale, SurfaceTractionInfluence);
+	}
+	return GroundResponseScale;
+}
+
+float UNGCharacterMovementComponent::GetCurrentRegolithSoftness() const
+{
+	if (!IsMovingOnGround()) return 0.f;
+	if (const ANGPlayableAsteroid* Asteroid = Cast<ANGPlayableAsteroid>(CurrentFloor.HitResult.GetActor()))
+	{
+		const FVector SamplePos = CurrentFloor.HitResult.bBlockingHit
+			? FVector(CurrentFloor.HitResult.ImpactPoint)
+			: (UpdatedComponent ? UpdatedComponent->GetComponentLocation() : FVector::ZeroVector);
+		const FVector SampleNormal = CurrentFloor.HitResult.bBlockingHit
+			? FVector(CurrentFloor.HitResult.ImpactNormal)
+			: -GetGravityDirection();
+		return Asteroid->SampleSurfaceAt(SamplePos, SampleNormal).RegolithSoftness;
+	}
+	return 0.f;
 }
 
 float UNGCharacterMovementComponent::GetMaxAcceleration() const
 {
-	if (IsMovingOnGround()) return Super::GetMaxAcceleration() * GroundResponseScale;
+	if (IsZeroGravityFlightActive())
+	{
+		const float BaseAcceleration = IsJetpackThrustActive() ? FMath::Max(ZeroGravityAcceleration, MoveSettings.HorizontalAcceleration) : ZeroGravityAcceleration;
+		constexpr float AssistedFlightAccelerationMultiplier = 1.6f;
+		return BaseAcceleration * (FlightControlSource.IsValid() ? AssistedFlightAccelerationMultiplier : 1.f);
+	}
+	if (IsMovingOnGround()) return Super::GetMaxAcceleration() * GetEffectiveGroundTractionScale();
 	const bool bAirborne = IsFalling();
 	const float BaseAcceleration = bAirborne && IsJetpackThrustActive() ? MoveSettings.HorizontalAcceleration : Super::GetMaxAcceleration();
 	constexpr float AssistedFlightAccelerationMultiplier = 1.6f;
@@ -317,13 +435,22 @@ float UNGCharacterMovementComponent::GetMaxAcceleration() const
 
 float UNGCharacterMovementComponent::GetMaxBrakingDeceleration() const
 {
-	if (IsMovingOnGround()) return Super::GetMaxBrakingDeceleration() * GroundResponseScale;
+	if (IsZeroGravityFlightActive())
+	{
+		return FMath::Max(ZeroGravityBraking, IsJetpackThrustActive() ? MoveSettings.HorizontalBraking : 0.f);
+	}
+	if (IsMovingOnGround()) return Super::GetMaxBrakingDeceleration() * GetEffectiveGroundTractionScale();
 	return IsFalling() && IsJetpackThrustActive() ? MoveSettings.HorizontalBraking : Super::GetMaxBrakingDeceleration();
 }
 
 void UNGCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
 {
-	if (IsMovingOnGround()) Friction *= GroundResponseScale;
+	if (IsMovingOnGround()) Friction *= GetEffectiveGroundTractionScale();
+	if (IsZeroGravityFlightActive())
+	{
+		Super::CalcVelocity(DeltaTime, ZeroGravityLateralFriction, bFluid, BrakingDeceleration);
+		return;
+	}
 	// PhysFalling calls this on horizontal velocity only. Keep its collision/air-control solver.
 	// No lateral friction during thrust: brake by the configured deceleration, without erasing inertia on turns.
 	Super::CalcVelocity(DeltaTime, IsFalling() && IsJetpackThrustActive() ? 0.f : Friction, bFluid, BrakingDeceleration);

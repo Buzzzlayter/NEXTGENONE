@@ -129,7 +129,8 @@ bool UNGBuildComponent::Execute(ENGBuildAction Action)
 		State.bActive = true;
 		{
 			const auto Available = GetAvailableBlueprints();
-			State.Blueprint = Available.IsEmpty() ? nullptr : Available[0];
+			State.Blueprint = ResolvePreferredBlueprint(Available);
+			LastSelectedBlueprint = State.Blueprint;
 		}
 		PublishState();
 		return true;
@@ -145,6 +146,7 @@ bool UNGBuildComponent::Execute(ENGBuildAction Action)
 		if (Available.IsEmpty()) return false;
 		const int32 Current = Available.IndexOfByPredicate([this](const UNGBuildDefinition* Entry) { return Entry == State.Blueprint; });
 		State.Blueprint = Available[(Current + 1) % Available.Num()];
+		LastSelectedBlueprint = State.Blueprint;
 		break;
 	}
 	default: return false;
@@ -153,9 +155,51 @@ bool UNGBuildComponent::Execute(ENGBuildAction Action)
 	return true;
 }
 
+const UNGBuildDefinition* UNGBuildComponent::ResolvePreferredBlueprint(const TArray<UNGBuildDefinition*>& Available) const
+{
+	if (Available.IsEmpty()) return nullptr;
+	if (const auto* Pawn = Cast<APawn>(GetOwner()); Pawn && Pawn->IsLocallyControlled())
+	{
+		if (const auto* PC = Cast<APlayerController>(Pawn->GetController()))
+		{
+			const FString LastBlock = NGBuildPreferences::Read(PC->GetLocalPlayer(), TEXT("Block"));
+			if (!LastBlock.IsEmpty())
+			{
+				for (const UNGBuildDefinition* Entry : Available)
+				{
+					if (Entry && Entry->GetPathName() == LastBlock) return Entry;
+				}
+			}
+		}
+	}
+	if (const UNGBuildDefinition* Remembered = LastSelectedBlueprint.Get())
+	{
+		if (Available.ContainsByPredicate([Remembered](const UNGBuildDefinition* Entry) { return Entry == Remembered; }))
+		{
+			return Remembered;
+		}
+	}
+	return Available[0];
+}
+
 void UNGBuildComponent::ChooseBlueprint(const UNGBuildDefinition* Blueprint)
 {
-	if (State.bActive && Blueprint && CastChecked<APawn>(GetOwner())->IsLocallyControlled()) ServerChooseBlueprint(Blueprint);
+	if (!State.bActive || !Blueprint || !CastChecked<APawn>(GetOwner())->IsLocallyControlled()) return;
+	if (Blueprint == GetSelectedBlueprint()) return;
+	if (!GetOwner()->HasAuthority())
+	{
+		PendingBlueprint = Blueprint;
+		ResetBrush();
+		if (const auto* PC = Cast<APlayerController>(CastChecked<APawn>(GetOwner())->GetController()))
+		{
+			NGBuildPreferences::Remember(PC->GetLocalPlayer(), TEXT("Block"), Blueprint->GetPathName());
+		}
+	}
+	ServerChooseBlueprint(Blueprint);
+	if (!GetOwner()->HasAuthority())
+	{
+		OnBuildStateChanged.Broadcast();
+	}
 }
 
 void UNGBuildComponent::ServerChooseBlueprint_Implementation(const UNGBuildDefinition* Blueprint)
@@ -163,6 +207,7 @@ void UNGBuildComponent::ServerChooseBlueprint_Implementation(const UNGBuildDefin
 	if (!Blueprint || Blueprint == State.Blueprint || !CanExecute(ENGBuildAction::NextBlueprint)) return;
 	if (!GetAvailableBlueprints().ContainsByPredicate([Blueprint](const UNGBuildDefinition* Entry) { return Entry == Blueprint; })) return;
 	State.Blueprint = Blueprint;
+	LastSelectedBlueprint = Blueprint;
 	PublishState();
 }
 
@@ -183,8 +228,9 @@ void UNGBuildComponent::CycleRotationStep()
 
 void UNGBuildComponent::ShiftBlock(int32 Direction)
 {
-	if (!State.bActive || bHolding || !State.Blueprint || Direction == 0) return;
-	const int32 MinStep = NGBuildSurface::IsLargeAssembly(*State.Blueprint) ? 0 : (State.Blueprint->bGenerateSupportLegs ? -5 : -2);
+	const UNGBuildDefinition* Blueprint = GetSelectedBlueprint();
+	if (!State.bActive || bHolding || !Blueprint || Direction == 0) return;
+	const int32 MinStep = NGBuildSurface::IsLargeAssembly(*Blueprint) ? 0 : (Blueprint->bGenerateSupportLegs ? -5 : -2);
 	const int32 MaxStep = 6;
 	DepthSteps = FMath::Clamp(DepthSteps + (Direction > 0 ? -1 : 1), MinStep, MaxStep);
 	UpdatePreview();
@@ -200,12 +246,14 @@ void UNGBuildComponent::CycleCandidate(int32 Direction)
 
 bool UNGBuildComponent::IsSnappingEnabled() const
 {
-	return State.Blueprint ? State.Blueprint->UsesSnap(bSnap) : bSnap;
+	const UNGBuildDefinition* Blueprint = GetSelectedBlueprint();
+	return Blueprint ? Blueprint->UsesSnap(bSnap) : bSnap;
 }
 
 void UNGBuildComponent::ToggleSnapping()
 {
-	if (!State.bActive || bHolding || (State.Blueprint && !State.Blueprint->CanToggleSnap())) return;
+	const UNGBuildDefinition* Blueprint = GetSelectedBlueprint();
+	if (!State.bActive || bHolding || (Blueprint && !Blueprint->CanToggleSnap())) return;
 	SnapAnchor = {};
 	bSnap = !bSnap;
 	CandidateIndex = 0;
@@ -219,7 +267,7 @@ bool UNGBuildComponent::CaptureView(FNGBuildCommand& Command) const
 	FRotator ViewRotation;
 	Pawn->GetController()->GetPlayerViewPoint(Command.Origin, ViewRotation);
 	Command.Direction = ViewRotation.Vector();
-	Command.Blueprint = State.Blueprint;
+	Command.Blueprint = GetSelectedBlueprint();
 	Command.RotationTicks = (State.QuarterTurns * 6 + RotationOffset) % 24;
 	Command.Depth = static_cast<uint8>(FMath::Clamp(DepthSteps + 5, 0, 14));
 	Command.Candidate = IsSnappingEnabled() ? CandidateIndex : MIN_int32;
@@ -234,11 +282,12 @@ void UNGBuildComponent::RequestPlace(bool bRepeat)
 		if (!bRepeat) RequestDemolish();
 		return;
 	}
-	if (!State.Blueprint || (bRepeat && (!bHolding || bPendingPlacement))) return;
+	const UNGBuildDefinition* Blueprint = GetSelectedBlueprint();
+	if (!Blueprint || (bRepeat && (!bHolding || bPendingPlacement))) return;
 	if (!bRepeat) EndPlacement();
 	UpdatePreview();
 	if (!bValidPlacement || !PreviewCommand.Blueprint || PreviewCommand.bRepeat != bRepeat) return;
-	bHolding = bSnap && State.Blueprint->CanToggleSnap();
+	bHolding = bSnap && Blueprint->CanToggleSnap();
 	bPendingPlacement = true;
 	PreviewCommand.Sequence = ++PlacementSequence;
 	ServerSubmit(PreviewCommand);
@@ -550,21 +599,29 @@ void UNGBuildComponent::OnRep_State()
 	SetComponentTickEnabled(State.bActive && (bLocal || GetOwner()->HasAuthority()));
 	if (!State.bActive || !bLocal)
 	{
+		PendingBlueprint.Reset();
 		bDemolishMode = false;
 		ClearDemolishTarget();
 		ClearPreview();
 		RotationOffset = 0;
+		RefreshMappingContext();
 	}
-	else if (PreviewDefinition.Get() != State.Blueprint)
+	else
 	{
-		ResetBrush();
-		if (InputSubsystem.IsValid() && State.Blueprint)
+		if (PendingBlueprint.Get() == State.Blueprint.Get()) PendingBlueprint.Reset();
+		const bool bWasSubscribed = InputSubsystem.IsValid();
+		RefreshMappingContext();
+		const UNGBuildDefinition* ActiveBlueprint = GetSelectedBlueprint();
+		if (PreviewDefinition.Get() != ActiveBlueprint)
 		{
-			const auto* PC = Cast<APlayerController>(CastChecked<APawn>(GetOwner())->GetController());
-			if (PC) NGBuildPreferences::Remember(PC->GetLocalPlayer(), TEXT("Block"), State.Blueprint->GetPathName());
+			ResetBrush();
+			if (bWasSubscribed && ActiveBlueprint && !PendingBlueprint.IsValid())
+			{
+				const auto* PC = Cast<APlayerController>(CastChecked<APawn>(GetOwner())->GetController());
+				if (PC) NGBuildPreferences::Remember(PC->GetLocalPlayer(), TEXT("Block"), ActiveBlueprint->GetPathName());
+			}
 		}
 	}
-	RefreshMappingContext();
 	CastChecked<ANextgenoneCharacter>(GetOwner())->ApplyCombatPresentation();
 	OnBuildStateChanged.Broadcast();
 }
@@ -581,7 +638,8 @@ void UNGBuildComponent::RefreshMappingContext()
 	MappingHandle = Desired ? Desired->AcquireMappingContext(this, BuildMappingContext, 50, true) : FGuid();
 	if (!Desired) return;
 	const FString LastBlock = NGBuildPreferences::Read(Player, TEXT("Block"));
-	if (LastBlock.IsEmpty() || (State.Blueprint && State.Blueprint->GetPathName() == LastBlock)) return;
+	const UNGBuildDefinition* Current = GetSelectedBlueprint();
+	if (LastBlock.IsEmpty() || (Current && Current->GetPathName() == LastBlock)) return;
 	for (const UNGBuildDefinition* Entry : GetAvailableBlueprints())
 	{
 		if (Entry->GetPathName() == LastBlock)
@@ -610,7 +668,7 @@ void UNGBuildComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 
 void UNGBuildComponent::UpdatePreview(float DeltaTime)
 {
-	const auto* Blueprint = State.Blueprint.Get();
+	const auto* Blueprint = GetSelectedBlueprint();
 	if (PreviewDefinition.Get() != Blueprint || (!Blueprint && PreviewRoot)) ClearPreview();
 	if (!Blueprint || !Blueprint->IsUsable()) return;
 	if (!PreviewRoot)
