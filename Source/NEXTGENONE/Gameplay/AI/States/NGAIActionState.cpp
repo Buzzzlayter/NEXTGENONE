@@ -12,6 +12,37 @@ TArray<FName> UNGAIActionState::GetDeclaredTransitionEvents() const
 	return {NGAIEvents::Succeeded, NGAIEvents::Failed};
 }
 
+UWorld* UNGAIActionState::GetWorld() const
+{
+	if (const ANGAIController* Controller = Context.Get())
+	{
+		return Controller->GetWorld();
+	}
+	return Super::GetWorld();
+}
+
+void UNGAIActionState::BindNativeHost(ANGAIController* InController, FNGAIActionTransitionDelegate InOnTransition)
+{
+	Context = InController;
+	NativeTransitionDelegate = MoveTemp(InOnTransition);
+	bNativeHosted = true;
+}
+
+void UNGAIActionState::ClearNativeHost()
+{
+	bNativeHosted = false;
+	NativeTransitionDelegate.Unbind();
+	Context = nullptr;
+}
+
+void UNGAIActionState::NativeTick(float DeltaTime)
+{
+	if (bNativeHosted && bRunning)
+	{
+		Tick(DeltaTime);
+	}
+}
+
 void UNGAIActionState::Enter()
 {
 	ResetAction();
@@ -47,8 +78,11 @@ bool UNGAIActionState::HasCurrentAvatar() const
 
 bool UNGAIActionState::IsCurrentRun(uint64 Serial) const
 {
-	return bRunning && Serial == RunSerial && HasCurrentAvatar()
-		&& GetParentFSM() && GetParentFSM()->GetActiveState() == this;
+	if (!bRunning || Serial != RunSerial || !HasCurrentAvatar())
+		return false;
+	if (bNativeHosted)
+		return true;
+	return GetParentFSM() && GetParentFSM()->GetActiveState() == this;
 }
 
 void UNGAIActionState::FinishAction(ENGAIActionResult Outcome, FName Reason, FName SuccessEvent)
@@ -68,8 +102,13 @@ void UNGAIActionState::FinishAction(ENGAIActionResult Outcome, FName Reason, FNa
 	// Defer graph notification until Enter/activation/callback stacks have unwound.
 	CompletionTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, CompletedRun, Event]()
 	{
-		if (CompletedRun != RunSerial || bRunning || !HasCurrentAvatar()
-			|| !GetParentFSM() || GetParentFSM()->GetActiveState() != this) return;
+		if (CompletedRun != RunSerial || bRunning || !HasCurrentAvatar()) return;
+		if (bNativeHosted)
+		{
+			NativeTransitionDelegate.ExecuteIfBound(Event);
+			return;
+		}
+		if (!GetParentFSM() || GetParentFSM()->GetActiveState() != this) return;
 		TriggerTransitionEvent(Event);
 	}));
 }

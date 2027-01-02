@@ -10,9 +10,78 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
+	TAutoConsoleVariable<float> CVarPlanetNavAvoidanceWeight(
+		TEXT("ng.PlanetNav.AvoidanceWeight"),
+		1.0f,
+		TEXT("Tangent-plane local avoidance weight for AI moving on NGPlanetNavComponent (0=off)."),
+		ECVF_Default);
+
+	FVector ComputeTangentAvoidance(const APawn& SelfPawn, const FVector& Feet, const FVector& Up, const FVector& DesiredDir)
+	{
+		const float Weight = CVarPlanetNavAvoidanceWeight.GetValueOnGameThread();
+		if (Weight <= KINDA_SMALL_NUMBER) return FVector::ZeroVector;
+
+		const UWorld* World = SelfPawn.GetWorld();
+		if (!World) return FVector::ZeroVector;
+
+		constexpr double AvoidRadius = 220.0;
+		constexpr double AvoidRadiusSq = AvoidRadius * AvoidRadius;
+		const FVector Right = FVector::CrossProduct(Up, DesiredDir).GetSafeNormal();
+		FVector Avoidance = FVector::ZeroVector;
+
+		for (TActorIterator<APawn> It(World); It; ++It)
+		{
+			const APawn* Other = *It;
+			if (!IsValid(Other) || Other == &SelfPawn || Other->IsHidden()) continue;
+
+			const FVector OtherFeet = [&]()
+			{
+				if (const auto* OtherChar = Cast<ACharacter>(Other))
+				{
+					if (const auto* OtherMove = OtherChar->GetCharacterMovement())
+					{
+						return OtherMove->GetActorFeetLocation();
+					}
+				}
+				return Other->GetActorLocation();
+			}();
+
+			const FVector Delta = Feet - OtherFeet;
+			// Ignore pawns far above/below along gravity axis (e.g., jetpacking overhead).
+			if (FMath::Abs(FVector::DotProduct(Delta, Up)) > 240.0) continue;
+
+			const FVector Away = FVector::VectorPlaneProject(Delta, Up);
+			const double DistSq = Away.SizeSquared();
+			if (DistSq >= AvoidRadiusSq) continue;
+
+			const double Dist = FMath::Sqrt(DistSq);
+			const FVector AwayDir = Dist > 1.0 ? (Away / Dist) : Right;
+			const double Falloff = 1.0 - (Dist / AvoidRadius);
+			const double Strength = Falloff * Falloff;
+
+			// Smooth radial separation.
+			Avoidance += AwayDir * (Strength * 1.45);
+
+			// Tangential sidestep when another pawn is directly ahead to prevent head-on deadlocks.
+			const double AheadDot = FVector::DotProduct(DesiredDir, -AwayDir);
+			if (AheadDot > 0.2 && !Right.IsNearlyZero())
+			{
+				const double SideDot = FVector::DotProduct(AwayDir, Right);
+				const double SideSign = FMath::Abs(SideDot) > 0.15
+					? (SideDot >= 0.0 ? 1.0 : -1.0)
+					: (SelfPawn.GetUniqueID() < Other->GetUniqueID() ? 1.0 : -1.0);
+				Avoidance += Right * (SideSign * Strength * AheadDot * 1.25);
+			}
+		}
+
+		return FVector::VectorPlaneProject(Avoidance * Weight, Up).GetClampedToMaxSize(1.8f);
+	}
+
 	FVector GetPawnFeetLocation(const APawn& Pawn)
 	{
 		if (const auto* Character = Cast<ACharacter>(&Pawn))
@@ -402,10 +471,12 @@ void UNGAIMoveState::Tick(float DeltaTime)
 		}
 	}
 
-	const FVector MoveDir = FVector::VectorPlaneProject(PlanetWaypoints[CurrentWaypointIndex] - Feet, Up).GetSafeNormal();
-	if (!MoveDir.IsNearlyZero())
+	const FVector BaseDir = FVector::VectorPlaneProject(PlanetWaypoints[CurrentWaypointIndex] - Feet, Up).GetSafeNormal();
+	if (!BaseDir.IsNearlyZero())
 	{
-		Pawn->AddMovementInput(MoveDir, 1.f);
+		const FVector Avoidance = ComputeTangentAvoidance(*Pawn, Feet, Up, BaseDir);
+		const FVector SteerDir = FVector::VectorPlaneProject(BaseDir + Avoidance, Up).GetSafeNormal();
+		Pawn->AddMovementInput(SteerDir.IsNearlyZero() ? BaseDir : SteerDir, 1.f);
 	}
 }
 
