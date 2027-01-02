@@ -64,5 +64,7 @@ private:
 	FVector NavObstacleCenter = FVector::ZeroVector;
 	float NavObstacleRadius = 0.f;
 	bool bRegisteredNavObstacle = false;
+	FTimerHandle PowerChargeTimer;
 	void UpdatePlanetNavObstacle(bool bRegister);
+	void PulsePowerCharge();
 };

@@ -35,6 +35,31 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Healing", meta=(ClampMin="0.1")) float ActivationDuration = 3.f;
 };
 
+UCLASS(DisplayName="Battery Cell")
+class NEXTGENONE_API UNGInventoryFragment_Battery : public UNGInventoryItemFragment
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditDefaultsOnly, Category="Power", meta=(ClampMin="1.0")) float MaxCharge = 100.f;
+	UPROPERTY(EditDefaultsOnly, Category="Power", meta=(ClampMin="0.0")) float InitialCharge = 100.f;
+
+	virtual void OnInstanceCreated(UNGInventoryItemInstance* Instance) const override;
+	float GetBatteryCharge(const UNGInventoryItemInstance* Instance) const;
+};
+
+UCLASS(Blueprintable)
+class NEXTGENONE_API UNGActivateBatteryAbility : public UNGItemActivateAbility
+{
+	GENERATED_BODY()
+public:
+	UNGActivateBatteryAbility();
+	virtual bool CanActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* Info,
+		const FGameplayTagContainer* SourceTags=nullptr, const FGameplayTagContainer* TargetTags=nullptr,
+		FGameplayTagContainer* RelevantTags=nullptr) const override;
+	virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* Info,
+		FGameplayAbilityActivationInfo Activation, const FGameplayEventData* Event) override;
+};
+
 /** Shared equipment activation. Class name retained for serialized weapon Item Actions. */
 UCLASS(Blueprintable)
 class NEXTGENONE_API UNGEquipWeaponItemAbility : public UNGItemActivateAbility

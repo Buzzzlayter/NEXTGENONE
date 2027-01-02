@@ -3,6 +3,8 @@
 #include "Gameplay/Input/NGCharacterInputComponent.h"
 #include "Gameplay/StateMachine/NGCharacterStateMachineComponent.h"
 #include "Gameplay/Building/NGBuildComponent.h"
+#include "Gameplay/Character/NGFootstepFeedbackComponent.h"
+#include "Gameplay/Character/NGRobotPowerComponent.h"
 #include "Gameplay/Player/NextgenonePlayerState.h"
 #include "AbilitySystem/NGAbilitySystem.h"
 #include "Character/NGCharacterVitalsDefinition.h"
@@ -36,6 +38,8 @@ ANextgenoneCharacter::ANextgenoneCharacter(const FObjectInitializer& Init) : Sup
 	GameplayInput = CreateDefaultSubobject<UNGCharacterInputComponent>(TEXT("GameplayInput"));
 	CharacterStateMachine = CreateDefaultSubobject<UNGCharacterStateMachineComponent>(TEXT("CharacterStateMachine"));
 	Building = CreateDefaultSubobject<UNGBuildComponent>(TEXT("Building"));
+	FootstepFeedback = CreateDefaultSubobject<UNGFootstepFeedbackComponent>(TEXT("FootstepFeedback"));
+	RobotPower = CreateDefaultSubobject<UNGRobotPowerComponent>(TEXT("RobotPower"));
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 }
 UAbilitySystemComponent* ANextgenoneCharacter::GetAbilitySystemComponent() const

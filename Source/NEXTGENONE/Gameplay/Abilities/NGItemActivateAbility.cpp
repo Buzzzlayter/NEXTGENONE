@@ -3,7 +3,9 @@
 #include "Gameplay/Inventory/NGPlayerInventoryManagerComponent.h"
 #include "Gameplay/Player/NGPlayerContext.h"
 #include "Gameplay/Character/NextgenoneCharacter.h"
+#include "Gameplay/Character/NGRobotPowerComponent.h"
 #include "Gameplay/Equipment/NGEquipmentComponent.h"
+#include "Gameplay/Interaction/NGItemPickup.h"
 #include "Gameplay/Equipment/NGEquipmentDefinition.h"
 #include "Gameplay/Equipment/NGEquipmentInstance.h"
 #include "Inventory/NGInventoryItemInstance.h"
@@ -227,4 +229,84 @@ void UNGActivateMedkitAbility::EndAbility(FGameplayAbilitySpecHandle Handle, con
     ShieldHandle.Reset();
     ActivationEffect.Invalidate();
     Super::EndAbility(Handle, Info, Activation, bReplicateEnd, bCancelled);
+}
+
+void UNGInventoryFragment_Battery::OnInstanceCreated(UNGInventoryItemInstance* Instance) const
+{
+    if (!Instance || Instance->HasStatTag(TAG_NGBatteryCharge)) return;
+    const int32 Charge = FMath::Clamp(FMath::RoundToInt(InitialCharge), 0, FMath::Max(1, FMath::RoundToInt(MaxCharge)));
+    if (Charge > 0)
+    {
+        Instance->AddStatTagStack(TAG_NGBatteryCharge, Charge);
+    }
+}
+
+float UNGInventoryFragment_Battery::GetBatteryCharge(const UNGInventoryItemInstance* Instance) const
+{
+    if (!Instance) return 0.f;
+    if (Instance->HasStatTag(TAG_NGBatteryCharge))
+    {
+        return static_cast<float>(Instance->GetStatTagStackCount(TAG_NGBatteryCharge));
+    }
+    return FMath::Clamp(InitialCharge, 0.f, FMath::Max(1.f, MaxCharge));
+}
+
+UNGActivateBatteryAbility::UNGActivateBatteryAbility()
+{
+    ActivationOwnedTags.RemoveTag(TAG_NGActivatingItem);
+}
+
+bool UNGActivateBatteryAbility::CanActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* Info,
+    const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* RelevantTags) const
+{
+    if (!Super::CanActivateAbility(Handle, Info, SourceTags, TargetTags, RelevantTags)) return false;
+    const auto* Item = Cast<UNGInventoryItemInstance>(GetSourceObject(Handle, Info));
+    const auto* Fragment = Item ? Item->FindFragmentByClass<UNGInventoryFragment_Battery>() : nullptr;
+    const auto* Avatar = Info ? Info->AvatarActor.Get() : nullptr;
+    const auto* Power = Avatar ? Avatar->FindComponentByClass<UNGRobotPowerComponent>() : nullptr;
+    if (!Fragment || Fragment->MaxCharge <= 0.f || !Power) return false;
+    const float IncomingCharge = Fragment->GetBatteryCharge(Item);
+    // Allow installing when no battery is installed, or swapping with a battery that has a different charge level.
+    return !Power->HasInstalledBattery() || !FMath::IsNearlyEqual(IncomingCharge, Power->GetEnergy(), 0.5f);
+}
+
+void UNGActivateBatteryAbility::ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* Info,
+    FGameplayAbilityActivationInfo Activation, const FGameplayEventData* Event)
+{
+    auto* Item = GetAssociatedItem();
+    auto* Inventory = GetInventory();
+    auto* Avatar = Info ? Info->AvatarActor.Get() : nullptr;
+    auto* Power = Avatar ? Avatar->FindComponentByClass<UNGRobotPowerComponent>() : nullptr;
+    const auto* Fragment = Item ? Item->FindFragmentByClass<UNGInventoryFragment_Battery>() : nullptr;
+    if (!HasCurrentItem() || !Inventory || !Power || !Fragment || !CommitAbility(Handle, Info, Activation))
+    {
+        EndAbility(Handle, Info, Activation, true, true);
+        return;
+    }
+
+    const TSubclassOf<UNGInventoryItemDefinition> NewClass = Item->GetItemDef();
+    const float IncomingCharge = Fragment->GetBatteryCharge(Item);
+    const float NewMaxCharge = Fragment->MaxCharge;
+    FNGItemState PreviousBattery;
+    bool bHadPrevious = false;
+    const bool bConsumed = Inventory->ConsumeItem(Item, 1, [Power, NewClass, IncomingCharge, NewMaxCharge, &PreviousBattery, &bHadPrevious]
+    {
+        bHadPrevious = Power->SwapInstalledBattery(NewClass, IncomingCharge, NewMaxCharge, PreviousBattery);
+    });
+
+    if (bConsumed && bHadPrevious && PreviousBattery.ItemClass)
+    {
+        if (!Inventory->AddItemState(PreviousBattery) && Avatar && Avatar->GetWorld())
+        {
+            const FTransform DropTransform(Avatar->GetActorQuat(), Avatar->GetActorLocation() + Avatar->GetActorForwardVector() * 80.f);
+            if (ANGItemPickup* Drop = Avatar->GetWorld()->SpawnActorDeferred<ANGItemPickup>(
+                ANGItemPickup::StaticClass(), DropTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn))
+            {
+                Drop->InitializeDroppedState(PreviousBattery);
+                Drop->FinishSpawning(DropTransform);
+                Drop->PublishDrop();
+            }
+        }
+    }
+    EndAbility(Handle, Info, Activation, true, !bConsumed);
 }

@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Gameplay/Space/NGPlayableAsteroid.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
@@ -218,10 +219,51 @@ void UNGMechAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	};
 	const bool bLeftStep = ConsumeStep(LeftActuator, LeftContact, bLeftContact);
 	const bool bRightStep = ConsumeStep(RightActuator, RightContact, bRightContact);
+	const auto EmitStepEvent = [this](const FFootActuator& Actuator, bool bLeft, bool bPushOff, float Strength)
+	{
+		if (!OnFootStep.IsBound() || Actuator.LastContactNormal.IsNearlyZero()) return;
+		FNGMechStepEvent Event;
+		Event.Location = Actuator.LastContactPoint;
+		Event.Normal = Actuator.LastContactNormal;
+		Event.Forward = Actuator.LastContactForward;
+		Event.RegolithSoftness = Actuator.LastRegolithSoftness;
+		Event.ImpactStrength = FMath::Clamp(Strength, 0.2f, 2.f);
+		Event.bLeftFoot = bLeft;
+		Event.bIsPushOff = bPushOff;
+		OnFootStep.Broadcast(Event);
+	};
+	const float SpeedStrength = static_cast<float>(FMath::Clamp(GroundSpeed / 350.0, 0.45, 1.35));
 	if (FallingSpeed > 0.f)
+	{
+		const float LandStrength = FMath::Clamp(FallingSpeed / 400.f, 0.8f, 2.f);
+		if (bLeftContact) EmitStepEvent(LeftActuator, true, false, LandStrength);
+		if (bRightContact) EmitStepEvent(RightActuator, false, false, LandStrength);
 		SuspensionVelocity -= FMath::Min(FallingSpeed * 0.65f, 650.f);
-	else if (bLeftStep || bRightStep)
-		SuspensionVelocity -= StepCompressionImpulse;
+	}
+	else
+	{
+		if (bLeftStep) EmitStepEvent(LeftActuator, true, false, SpeedStrength);
+		if (bRightStep) EmitStepEvent(RightActuator, false, false, SpeedStrength);
+		if (bLeftStep || bRightStep)
+			SuspensionVelocity -= StepCompressionImpulse;
+	}
+	const auto ConsumePushOff = [bMoving](FFootActuator& Actuator, bool bOnSupport)
+	{
+		if (!bMoving)
+		{
+			Actuator.bPushOffArmed = false;
+			return false;
+		}
+		if (bOnSupport) Actuator.bPushOffArmed = true;
+		if (Actuator.bUnloading && Actuator.bPushOffArmed)
+		{
+			Actuator.bPushOffArmed = false;
+			return true;
+		}
+		return false;
+	};
+	if (ConsumePushOff(LeftActuator, bLeftContact)) EmitStepEvent(LeftActuator, true, true, SpeedStrength * 0.8f);
+	if (ConsumePushOff(RightActuator, bRightContact)) EmitStepEvent(RightActuator, false, true, SpeedStrength * 0.8f);
 	FallingSpeed = 0.f;
 	const bool bBraced = (bBraceLeft && bLeftContact) || (bBraceRight && bRightContact);
 	const float BraceLoad = bBraced ? FMath::Max(BrakingLoad, TurningLoad * 0.55f) : 0.f;
@@ -421,14 +463,24 @@ bool UNGMechAnimInstance::UpdateFoot(const ACharacter& Character, const UCharact
 		if (TargetLift < 0.0) TargetLift *= SettleAlpha;
 		if (PlantLift < 0.0) PlantLift *= SettleAlpha;
 	}
+	float RegolithSoftness = 0.f;
+	if (const ANGPlayableAsteroid* Asteroid = Cast<ANGPlayableAsteroid>(Support->GetActor()))
+	{
+		RegolithSoftness = Asteroid->SampleSurfaceAt(Support->ImpactPoint, Support->ImpactNormal).RegolithSoftness;
+	}
+	const double SinkDepth = bPlanting ? static_cast<double>(MaxRegolithSinkDepth * RegolithSoftness * DesiredWeight) : 0.0;
 	if (!bPlanting) TargetLift = FMath::Max(0.0, TargetLift);
-	WorldTarget.AddToTranslation(Up * TargetLift);
+	WorldTarget.AddToTranslation(Up * (TargetLift - SinkDepth));
 	if (bPlanting)
 	{
 		Lock.Surface = Support->GetComponent();
-		PlantTarget.AddToTranslation(Up * PlantLift);
+		PlantTarget.AddToTranslation(Up * (PlantLift - SinkDepth));
 		Lock.RelativeTarget = PlantTarget.GetRelativeTransform(Support->GetComponent()->GetComponentTransform());
 	}
+	Actuator.LastContactPoint = Support->ImpactPoint;
+	Actuator.LastContactNormal = Support->ImpactNormal;
+	Actuator.LastContactForward = FVector::VectorPlaneProject(Character.GetActorForwardVector(), Support->ImpactNormal).GetSafeNormal();
+	Actuator.LastRegolithSoftness = RegolithSoftness;
 
 	if (Actuator.SupportBlendTime > DeltaSeconds && bPlanting)
 	{

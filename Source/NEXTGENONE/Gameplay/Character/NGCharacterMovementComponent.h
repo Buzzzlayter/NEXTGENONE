@@ -37,6 +37,39 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Walking", meta = (ClampMin = "0.1", ClampMax = "1", DisplayPriority = "1"))
 	float GroundResponseScale = 1.f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Walking", meta = (ClampMin = "0", ClampMax = "1", DisplayPriority = "2"))
+	float SurfaceTractionInfluence = 1.f;
+
+	UFUNCTION(BlueprintPure, Category = "Character Movement: Walking")
+	float GetEffectiveGroundTractionScale() const;
+
+	UFUNCTION(BlueprintPure, Category = "Character Movement: Walking")
+	float GetCurrentRegolithSoftness() const;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Zero Gravity", meta = (ClampMin = "0", ClampMax = "0.5", DisplayPriority = "1"))
+	float ZeroGravityThreshold = 0.08f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Zero Gravity", meta = (ClampMin = "50", DisplayPriority = "2"))
+	float ZeroGravitySpeed = 850.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Zero Gravity", meta = (ClampMin = "50", DisplayPriority = "3"))
+	float ZeroGravityBoostSpeed = 1200.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Zero Gravity", meta = (ClampMin = "50", DisplayPriority = "4"))
+	float ZeroGravityAcceleration = 1600.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Zero Gravity", meta = (ClampMin = "0", DisplayPriority = "5"))
+	float ZeroGravityBraking = 900.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Zero Gravity", meta = (ClampMin = "0", DisplayPriority = "6"))
+	float ZeroGravityLateralFriction = 2.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Character Movement: Zero Gravity", meta = (ClampMin = "0", ClampMax = "1", DisplayPriority = "7"))
+	float ZeroGravityAirControl = 1.f;
+
+	virtual bool IsZeroGravityFlightActive() const override;
+	virtual FVector ConstrainInputAcceleration(const FVector& InputAcceleration) const override;
+
 	void SetJetpackContext(const FNGJetpackMovementSettings& Settings, int32 Generation);
 	FNGJetpackMoveState CaptureJetpackMove() const;
 	void RestoreJetpackMove(const FNGJetpackMoveState& State);

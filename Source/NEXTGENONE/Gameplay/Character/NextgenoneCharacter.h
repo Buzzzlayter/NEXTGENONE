@@ -15,6 +15,8 @@ class UNGHitReactionComponent;
 class UNGCharacterInputComponent;
 class UNGCharacterStateMachineComponent;
 class UNGBuildComponent;
+class UNGFootstepFeedbackComponent;
+class UNGRobotPowerComponent;
 class UNGCharacterVitalsDefinition;
 class UAbilitySystemComponent;
 struct FOnAttributeChangeData;
@@ -37,6 +39,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Gameplay") TObjectPtr<UNGCharacterInputComponent> GameplayInput;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Gameplay") TObjectPtr<UNGCharacterStateMachineComponent> CharacterStateMachine;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Gameplay") TObjectPtr<UNGBuildComponent> Building;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Gameplay") TObjectPtr<UNGFootstepFeedbackComponent> FootstepFeedback;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Gameplay") TObjectPtr<UNGRobotPowerComponent> RobotPower;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool IsAimCameraActive() const override;
