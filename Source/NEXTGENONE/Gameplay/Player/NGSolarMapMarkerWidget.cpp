@@ -173,7 +173,6 @@ void UNGSolarMapMarkerWidget::NativeConstruct()
 	}
 	if (ClickButton)
 	{
-		ApplyTransparentButtonStyle(ClickButton);
 		ClickButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleClicked);
 		ClickButton->OnHovered.AddUniqueDynamic(this, &ThisClass::HandleHovered);
 		ClickButton->OnUnhovered.AddUniqueDynamic(this, &ThisClass::HandleUnhovered);
@@ -219,16 +218,13 @@ void UNGSolarMapMarkerWidget::SetMarkerData(AActor* InTargetActor, const FText& 
 	if (DetailText)
 	{
 		DetailText->SetText(InDetail);
-		DetailText->SetColorAndOpacity(FSlateColor(bInCurrentLocation ? AccentColor : NGUIStyle::TextSecondary));
 	}
 	if (MarkerIcon)
 	{
 		if (InAtlas && InTileIndex >= 0 && InTileIndex < 9)
 		{
-			FSlateBrush Brush;
-			Brush.DrawAs = ESlateBrushDrawType::Image;
+			FSlateBrush Brush = MarkerIcon->GetBrush();
 			Brush.SetResourceObject(InAtlas);
-			Brush.ImageSize = FVector2D(30.0, 30.0);
 			const FVector2D UV(InTileIndex % 3, InTileIndex / 3);
 			Brush.SetUVRegion(FBox2D((UV + FVector2D(0.012)) / 3.0, (UV + FVector2D(0.988)) / 3.0));
 			MarkerIcon->SetBrush(Brush);
@@ -260,7 +256,7 @@ void UNGSolarMapMarkerWidget::RefreshVisualState()
 		const FLinearColor& Fill = bIsSelected ? SelectedFill : (bIsHovered && bIsPlayablePort ? HoverFill : NormalFill);
 		const FLinearColor BorderColor = bIsSelected ? AccentColor.CopyWithNewOpacity(0.72f)
 			: (bIsHovered && bIsPlayablePort ? HoverBorder : NormalBorder);
-		NGUIStyle::ApplyGlassBorder(GlassBorder, Fill, BorderColor, CornerRadius, NGUIStyle::BorderThickness, FMargin(8.f, 6.f, 12.f, 6.f));
+		NGUIStyle::ApplyGlassBorder(GlassBorder, Fill, BorderColor, CornerRadius, NGUIStyle::BorderThickness, GlassBorder->GetPadding());
 	}
 	if (AccentBar)
 	{
