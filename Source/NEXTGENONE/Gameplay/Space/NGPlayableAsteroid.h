@@ -11,7 +11,61 @@ class UInstancedStaticMeshComponent;
 class UNGPlayableAsteroidGeology;
 class UNGPlanetNavComponent;
 class UNGRadialGravityComponent;
+class UNGInventoryItemDefinition;
+class UStaticMesh;
+class ANGInventoryBox;
 struct FNGPlayableAsteroidMesh;
+
+USTRUCT(BlueprintType)
+struct NEXTGENONE_API FNGPlayableAsteroidResourceDeposit
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Asteroid|Resources")
+	FText DepositTitle;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Asteroid|Resources")
+	TSubclassOf<UNGInventoryItemDefinition> ItemClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Asteroid|Resources")
+	TObjectPtr<UStaticMesh> Mesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Asteroid|Resources", meta=(ClampMin="1", ClampMax="200"))
+	int32 NodeCount = 12;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Asteroid|Resources", meta=(ClampMin="1", ClampMax="99"))
+	int32 MinAmount = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Asteroid|Resources", meta=(ClampMin="1", ClampMax="99"))
+	int32 MaxAmount = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Asteroid|Resources", meta=(ClampMin="0.1", ClampMax="5.0"))
+	float MeshScale = 1.f;
+};
+
+USTRUCT(BlueprintType)
+struct NEXTGENONE_API FNGPlayableAsteroidSurfaceSample
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Asteroid|Surface")
+	float RoadMask = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Asteroid|Surface")
+	float RutMask = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Asteroid|Surface")
+	float BermMask = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Asteroid|Surface")
+	float PadMask = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Asteroid|Surface")
+	float RegolithSoftness = 0.5f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Asteroid|Surface")
+	float TractionScale = 1.f;
+};
 
 UCLASS(meta=(PrioritizeCategories="Asteroid"))
 class NEXTGENONE_API ANGPlayableAsteroid : public AActor
@@ -33,10 +87,14 @@ public:
 	void ConfigureSatellite(const ANGPlayableAsteroid& Home, int32 Variant);
 	UNGPlanetNavComponent* GetPlanetNav() const { return PlanetNav; }
 
+	UFUNCTION(BlueprintPure, Category="Asteroid|Surface")
+	FNGPlayableAsteroidSurfaceSample SampleSurfaceAt(const FVector& WorldLocation, const FVector& SurfaceNormal) const;
+
 protected:
 	virtual void PreRegisterAllComponents() override;
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 #if WITH_EDITOR
 	virtual void PostRegisterAllComponents() override;
 #endif
@@ -47,6 +105,8 @@ private:
 	void RebuildPlanetNav();
 	void GenerateSurface(FNGPlayableAsteroidMesh& Surface, int32 SurfaceResolution) const;
 	void BuildOutcrops(const FNGPlayableAsteroidMesh& Surface, bool bBake);
+	void SpawnResourceDeposits();
+	void DestroyResourceDeposits();
 #if WITH_EDITOR
 	void RemoveBakedComponents();
 #endif
@@ -67,6 +127,12 @@ private:
 
 	UPROPERTY(EditAnywhere, Category="Asteroid", meta=(DisplayPriority="14"))
 	TObjectPtr<UNGPlayableAsteroidGeology> Geology;
+
+	UPROPERTY(EditAnywhere, Category="Asteroid|Resources", meta=(DisplayPriority="15"))
+	TArray<FNGPlayableAsteroidResourceDeposit> ResourceDeposits;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TArray<TWeakObjectPtr<ANGInventoryBox>> SpawnedResourceNodes;
 
 	UPROPERTY(Transient, DuplicateTransient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Outcrops;
